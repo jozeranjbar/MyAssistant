@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
+import '../utils/app_log.dart';
 
 /// یک گزینه‌ی صدا برای زنگِ بیدارباش. یا یک فایلِ موسیقیِ واقعی (که در
 /// android/app/src/main/res/raw/ گذاشته شده) یا یکی از صداهای پیش‌فرضِ
@@ -193,7 +194,8 @@ class WakeAlarmService {
         matchDateTimeComponents: DateTimeComponents.time,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('WakeAlarmService._schedule', error, stackTrace);
       // اگر زمان‌بندی به هر دلیلی (مثلاً محدودیتِ خاصِ یک OEM) شکست بخورد،
       // حداقل ذخیره‌ی تنظیمات (save/_persist در صفحه) کرش نمی‌کند؛
       // reschedule() دوره‌ای در background_service دوباره تلاش خواهد کرد.

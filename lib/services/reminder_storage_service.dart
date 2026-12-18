@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/reminder.dart';
+import '../utils/app_log.dart';
 
 /// ذخیره‌سازی محلی یادآوری‌ها (هم داروها و هم یادآوری‌های روزمره) با
 /// SharedPreferences. هر دو دسته در یک لیست واحد نگه‌داری می‌شوند و فیلد
@@ -16,7 +17,8 @@ class ReminderStorageService {
     try {
       final list = jsonDecode(raw) as List;
       return list.map((e) => Reminder.fromJson(e as Map<String, dynamic>)).toList();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ReminderStorageService.loadReminders', error, stackTrace);
       return [];
     }
   }
@@ -25,12 +27,6 @@ class ReminderStorageService {
     final prefs = await SharedPreferences.getInstance();
     final raw = jsonEncode(reminders.map((r) => r.toJson()).toList());
     await prefs.setString(_key, raw);
-  }
-
-  Future<void> addReminder(Reminder reminder) async {
-    final reminders = await loadReminders();
-    reminders.add(reminder);
-    await _saveAll(reminders);
   }
 
   Future<void> updateReminder(Reminder reminder) async {

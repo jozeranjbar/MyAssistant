@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/chart_board.dart';
+import '../utils/app_log.dart';
 
 /// ذخیره‌سازی محلی «نمودار ساز» با SharedPreferences؛ دقیقاً همان الگوی
 /// [ReminderStorageService]. کل وضعیت (افراد، متغیرها، داده‌ها) به‌صورت یک
@@ -14,7 +15,8 @@ class ChartStorageService {
     if (raw == null || raw.isEmpty) return ChartBoardData.initial();
     try {
       return ChartBoardData.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ChartStorageService.load', error, stackTrace);
       return ChartBoardData.initial();
     }
   }
@@ -40,7 +42,8 @@ class ChartStorageService {
         return null;
       }
       return ChartBoardData.fromJson(decoded.cast<String, dynamic>());
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('ChartStorageService.parseBackupJson', error, stackTrace);
       return null;
     }
   }

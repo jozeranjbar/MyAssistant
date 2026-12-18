@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/weather_location.dart';
 import '../models/weather_data.dart';
+import '../utils/app_log.dart';
 
 /// ذخیره‌سازی دائمی لوکیشن‌های آب‌وهوا (حداکثر ۴ عدد) و کش موقت اطلاعات هر لوکیشن.
 /// از SharedPreferences استفاده می‌شود که روی دیسک گوشی ذخیره شده و بعد از
@@ -35,12 +36,14 @@ class LocationStorageService {
       for (final e in list) {
         try {
           result.add(WeatherLocation.fromJson(e as Map<String, dynamic>));
-        } catch (_) {
+        } catch (error, stackTrace) {
+          logError('LocationStorageService.loadLocations(item)', error, stackTrace);
           // این یک آیتم نادیده گرفته می‌شود؛ بقیه‌ی شهرها سالم می‌مانند.
         }
       }
       return result;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('LocationStorageService.loadLocations', error, stackTrace);
       // کل دیتای ذخیره‌شده خراب/ناسازگار بود؛ به‌جای کرش، لیست خالی
       // برگردانده می‌شود (دقیقاً مثل رفتارِ ReminderStorageService).
       return [];
@@ -92,7 +95,8 @@ class LocationStorageService {
     if (raw == null) return null;
     try {
       return WeatherData.fromJson(jsonDecode(raw));
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('LocationStorageService.getCachedWeather', error, stackTrace);
       return null;
     }
   }

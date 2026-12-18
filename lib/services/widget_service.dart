@@ -6,6 +6,7 @@ import '../models/weather_location.dart';
 import '../models/weather_data.dart';
 import '../models/reminder.dart';
 import '../data/iranian_holidays.dart';
+import '../utils/app_log.dart';
 
 /// انتخاب ایموجی پوشش ابر متناسب با وضعیت هوا و زمان روز/شب.
 String _cloudCoverageEmoji(WeatherData? weather, bool isDay) {
@@ -73,7 +74,8 @@ class WidgetService {
         androidName: androidWidgetName,
         qualifiedAndroidName: 'com.myassistant.app.$androidWidgetName',
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('WidgetService.updateWidgetData', error, stackTrace);
       // بروزرسانی ویجت اختیاری است؛ خطا نباید کل برنامه را متوقف کند
     }
   }
@@ -95,7 +97,8 @@ class WidgetService {
   static Future<void> requestPinWidget() async {
     try {
       await _pinChannel.invokeMethod('requestPin');
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('WidgetService.requestPinWidget', error, stackTrace);
       // روی نسخه‌های قدیمی‌تر اندروید یا خطای دیگر، بی‌صدا نادیده گرفته می‌شود
     }
   }

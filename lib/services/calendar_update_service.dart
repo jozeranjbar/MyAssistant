@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/official_holidays_data.dart';
 import '../utils/persian_numbers.dart';
+import '../utils/app_log.dart';
 
 /// یک تعطیلیِ رسمیِ متغیر (مثل عید فطر) با تاریخِ «شمسی»
 class OfficialHoliday {
@@ -79,7 +80,8 @@ class CalendarUpdateService {
       final raw = prefs.getString(_prefsKey);
       if (raw == null) return;
       _byYear = _parse(raw);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('CalendarUpdateService.loadCached', error, stackTrace);
       _byYear = {};
     }
   }
@@ -128,7 +130,8 @@ class CalendarUpdateService {
       return CalendarUpdateResult(CalendarUpdateStatus.updated, years);
     } on FormatException {
       return const CalendarUpdateResult(CalendarUpdateStatus.badFormat);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('CalendarUpdateService.update', error, stackTrace);
       // قطعیِ اینترنت، timeout و ...
       return const CalendarUpdateResult(CalendarUpdateStatus.network);
     }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle, PlatformException, MethodChannel;
+import '../utils/app_log.dart';
 
 /// صفحه‌ی «اندازه‌گیری»: ابزار «متر هوشمند AR» که با دوربین گوشی فاصله،
 /// محیط، مساحت و زاویه اندازه می‌گیرد.
@@ -49,7 +50,8 @@ class _MeasureScreenState extends State<MeasureScreen> {
     HttpServer server;
     try {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, _preferredPort);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('MeasureScreen._ensureServerRunning', error, stackTrace);
       // اگر پورت پیش‌فرض مشغول بود، سیستم‌عامل خودش یک پورت آزاد بدهد.
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     }
@@ -76,7 +78,8 @@ class _MeasureScreenState extends State<MeasureScreen> {
     } on PlatformException {
       if (!mounted) return;
       setState(() => _error = 'مرورگری برای باز کردن ابزار پیدا نشد. لطفاً Chrome را نصب کنید.');
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('MeasureScreen._openInBrowser', error, stackTrace);
       if (!mounted) return;
       setState(() => _error = 'باز کردن ابزار اندازه‌گیری با خطا مواجه شد. دوباره تلاش کنید.');
     } finally {

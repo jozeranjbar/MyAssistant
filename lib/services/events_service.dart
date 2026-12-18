@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import '../data/religious_occasions.dart';
 import 'holiday_service.dart';
+import '../utils/app_log.dart';
 
 class CalendarEvent {
   final String? id; // فقط برای مناسبت‌های خصوصی پر می‌شود (برای حذف لازم است)
@@ -47,7 +48,8 @@ class EventsService {
       final raw = await rootBundle.loadString('assets/events.json');
       final data = jsonDecode(raw) as List;
       _publicEventsCache = data.cast<Map<String, dynamic>>();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('EventsService._ensureLoaded', error, stackTrace);
       _publicEventsCache = [];
     }
   }
@@ -195,7 +197,8 @@ class EventsService {
                 year: e['year'] as int,
               ))
           .toList();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('EventsService._getAllPrivateEvents', error, stackTrace);
       return [];
     }
   }

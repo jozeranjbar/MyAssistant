@@ -5,6 +5,7 @@ import 'reminder_storage_service.dart';
 import 'widget_service.dart';
 import 'wake_alarm_service.dart';
 import '../models/weather_data.dart';
+import '../utils/app_log.dart';
 
 const String kWeatherRefreshTask = 'weather_refresh_task';
 
@@ -39,7 +40,8 @@ Future<void> _refreshAllWeatherInBackground() async {
       if (loc.id == locations.first.id) {
         firstWeather = data;
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      logError('BackgroundService.refreshWeather', error, stackTrace);
       // بدون اینترنت یا خطای سرور؛ کش قبلی دست‌نخورده باقی می‌ماند
     }
   }
@@ -69,7 +71,9 @@ Future<void> _refreshAllWeatherInBackground() async {
   // ویجت (که مهم‌تر است) هیچ‌وقت به‌خاطرِ این بخش شکست نخورد.
   try {
     await WakeAlarmService().reschedule();
-  } catch (_) {}
+  } catch (error, stackTrace) {
+    logError('BackgroundService.rescheduleWakeAlarm', error, stackTrace);
+  }
 }
 
 class BackgroundService {

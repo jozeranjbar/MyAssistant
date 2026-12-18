@@ -3,6 +3,7 @@ import 'package:shamsi_date/shamsi_date.dart';
 import '../data/iranian_holidays.dart';
 import '../utils/persian_numbers.dart';
 import '../widgets/year_combo_field.dart';
+import '../widgets/input_styles.dart';
 
 /// صفحه‌ی «تبدیل تاریخ»: با دو کلید بین «شمسی ← میلادی» و «میلادی ← شمسی»
 /// جابه‌جا می‌شود؛ با انتخاب تاریخ از فیلدهای کشویی، نتیجه‌ی تبدیل بلافاصله
@@ -37,16 +38,6 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
     _gMonth = g.month;
     _gDay = g.day;
   }
-
-  InputDecoration _pillDecoration() => InputDecoration(
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +100,7 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
             Expanded(
               child: DropdownButtonFormField<int>(
                 isExpanded: true,
-                decoration: _pillDecoration(),
+                decoration: whitePillDecoration(),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.deepPurple, height: 1.4),
                 value: _jDay,
                 items: List.generate(daysInMonth, (i) => i + 1)
@@ -123,7 +114,7 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
               flex: 2,
               child: DropdownButtonFormField<int>(
                 isExpanded: true,
-                decoration: _pillDecoration(),
+                decoration: whitePillDecoration(),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.pink, height: 1.4),
                 value: _jMonth,
                 items: List.generate(12, (i) => i + 1)
@@ -136,7 +127,7 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
             Expanded(
               child: YearComboField(
                 value: _jYear,
-                decoration: _pillDecoration(),
+                decoration: whitePillDecoration(),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.orange.shade800, height: 1.4),
                 minYear: 1, maxYear: 3000,
                 onChanged: (v) => setState(() => _jYear = v),
@@ -169,7 +160,7 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
             Expanded(
               child: DropdownButtonFormField<int>(
                 isExpanded: true,
-                decoration: _pillDecoration(),
+                decoration: whitePillDecoration(),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.deepPurple, height: 1.4),
                 value: _gDay,
                 items: List.generate(daysInMonth, (i) => i + 1)
@@ -183,7 +174,7 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
               flex: 2,
               child: DropdownButtonFormField<int>(
                 isExpanded: true,
-                decoration: _pillDecoration(),
+                decoration: whitePillDecoration(),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.pink, height: 1.4),
                 value: _gMonth,
                 items: List.generate(12, (i) => i + 1)
@@ -196,7 +187,7 @@ class _DateConverterScreenState extends State<DateConverterScreen> {
             Expanded(
               child: YearComboField(
                 value: _gYear,
-                decoration: _pillDecoration(),
+                decoration: whitePillDecoration(),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.orange.shade800, height: 1.4),
                 minYear: 1000, maxYear: 3000,
                 onChanged: (v) => setState(() => _gYear = v),

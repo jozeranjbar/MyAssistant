@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/weather_data.dart';
+import '../utils/app_log.dart';
 
 /// این سرویس از API رایگان Open-Meteo استفاده می‌کند (نیازی به کلید API نیست).
 /// مستندات: https://open-meteo.com/
@@ -64,7 +65,8 @@ class WeatherService {
       double uv = 0;
       try {
         uv = ((daily?['uv_index_max'] as List?)?.first as num?)?.toDouble() ?? 0;
-      } catch (_) {
+      } catch (error, stackTrace) {
+        logError('WeatherService.uv', error, stackTrace);
         uv = 0;
       }
 
@@ -90,7 +92,8 @@ class WeatherService {
             ));
           }
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        logError('WeatherService.daily', error, stackTrace);
         // پیش‌بینی روزانه اختیاری است؛ در صورت خطا نادیده گرفته می‌شود
       }
 
@@ -112,7 +115,8 @@ class WeatherService {
             ));
           }
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        logError('WeatherService.hourly', error, stackTrace);
         // پیش‌بینی ساعتی اختیاری است؛ در صورت خطا نادیده گرفته می‌شود
       }
 
@@ -132,8 +136,9 @@ class WeatherService {
       );
     } on WeatherException {
       rethrow;
-    } catch (e) {
+    } catch (e, stackTrace) {
       // شامل خطای نبود اینترنت (SocketException)، Timeout و غیره
+      logError('WeatherService.fetchWeather', e, stackTrace);
       throw WeatherException('اتصال به اینترنت برقرار نیست یا سرور آب‌وهوا در دسترس نیست.');
     }
   }
