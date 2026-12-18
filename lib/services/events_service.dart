@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:hijri/hijri_calendar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shamsi_date/shamsi_date.dart';
+import '../data/religious_occasions.dart';
+import 'holiday_service.dart';
 
 class CalendarEvent {
   final String? id; // فقط برای مناسبت‌های خصوصی پر می‌شود (برای حذف لازم است)
@@ -10,7 +13,10 @@ class CalendarEvent {
   final bool isPublic;
   final int month; // ماه شمسی
   final int day; // روز شمسی
-  final int? year; // فقط برای مناسبت‌های خصوصی (مناسبت‌های عمومی هرساله تکرار می‌شوند)
+  final int? year; // برای مناسبت‌های خصوصی و مناسبت‌های «مخصوصِ یک سال» (تعطیلات و مناسبت‌های مذهبی)
+
+  /// true برای تعطیلات رسمی (دولتی و مذهبی)؛ این‌ها را نمی‌شود از فهرست حذف کرد.
+  final bool isHoliday;
 
   CalendarEvent({
     this.id,
@@ -20,6 +26,7 @@ class CalendarEvent {
     required this.month,
     required this.day,
     this.year,
+    this.isHoliday = false,
   });
 }
 
@@ -53,7 +60,52 @@ class EventsService {
     return raw?.toSet() ?? {};
   }
 
-  /// مناسبت‌های یک روز مشخص شمسی (برای کارت «امروز» در صفحه اصلی و پاپ‌آپ روز)
+  /// آیا یکی از مناسبت‌های ثابتِ فایل events.json در همین روز، عنوانِ [title] را
+  /// (کامل یا به‌عنوانِ بخشی از عنوانش) دارد؟ برای جلوگیری از تکرار «نوروز».
+  bool _coveredByPublic(String key, String title) {
+    return (_publicEventsCache ?? []).any((e) => e['date'] == key && (e['title'] as String).contains(title));
+  }
+
+  /// مناسبت‌های «مخصوصِ یک روزِ مشخص از یک سال»: تعطیلات رسمی (دولتی و
+  /// مذهبی، شمسی و قمری) و مناسبت‌های مذهبی بر پایه‌ی تاریخ قمری.
+  /// [hidden] فهرست مناسبت‌های پنهان‌شده است (تعطیلات رسمی هیچ‌وقت پنهان
+  /// نمی‌شوند).
+  List<CalendarEvent> _yearSpecificEventsFor(Jalali date, Set<String> hidden) {
+    final mm = date.month.toString().padLeft(2, '0');
+    final dd = date.day.toString().padLeft(2, '0');
+    final key = '$mm-$dd';
+    final hijri = HijriCalendar.fromDate(date.toDateTime());
+    final result = <CalendarEvent>[];
+
+    final info = checkHoliday(date, hijri, includeFriday: false);
+    for (final title in info.titles) {
+      if (_coveredByPublic(key, title)) continue;
+      result.add(CalendarEvent(
+        title: title,
+        isPublic: true,
+        isHoliday: true,
+        month: date.month,
+        day: date.day,
+        year: date.year,
+      ));
+    }
+
+    for (final o in religiousOccasions) {
+      if (o.hMonth != hijri.hMonth || o.hDay != hijri.hDay) continue;
+      if (hidden.contains(_publicKey(key, o.title))) continue;
+      result.add(CalendarEvent(
+        title: o.title,
+        isPublic: true,
+        month: date.month,
+        day: date.day,
+        year: date.year,
+      ));
+    }
+    return result;
+  }
+
+  /// مناسبت‌های یک روز مشخص شمسی (برای کارت «امروز» در صفحه اصلی و پاپ‌آپ روز):
+  /// تعطیلات رسمی، مناسبت‌های ثابتِ شمسی، مناسبت‌های مذهبی و مناسبت‌های خصوصی.
   Future<List<CalendarEvent>> getEventsForJalali(Jalali date) async {
     await _ensureLoaded();
     final mm = date.month.toString().padLeft(2, '0');
@@ -72,16 +124,22 @@ class EventsService {
             ))
         .toList();
 
+    final yearEvents = _yearSpecificEventsFor(date, hidden);
+    final holidayEvents = yearEvents.where((e) => e.isHoliday).toList();
+    final otherYearEvents = yearEvents.where((e) => !e.isHoliday).toList();
+
     final privateEvents = await _getAllPrivateEvents();
     final todayPrivate = privateEvents
         .where((e) => e.month == date.month && e.day == date.day && e.year == date.year)
         .toList();
 
-    return [...publicEvents, ...todayPrivate];
+    // تعطیلات رسمی اول می‌آیند، بعد بقیه‌ی مناسبت‌ها
+    return [...holidayEvents, ...publicEvents, ...otherYearEvents, ...todayPrivate];
   }
 
   /// همه مناسبت‌های عمومی (پنهان‌نشده) به‌همراه همه مناسبت‌های خصوصی، برای
-  /// نمایش در صفحه «مناسبت‌ها».
+  /// نمایش در صفحه «مناسبت‌ها». علاوه بر مناسبت‌های ثابتِ هر سال، تعطیلات
+  /// رسمی و مناسبت‌های مذهبیِ «امسال» و «سال آینده» هم (با ذکر سال) آمده‌اند.
   Future<List<CalendarEvent>> getAllEvents() async {
     await _ensureLoaded();
     final hidden = await _getHiddenKeys();
@@ -99,10 +157,25 @@ class EventsService {
       );
     }).toList();
 
+    final thisYear = Jalali.now().year;
+    final yearEvents = <CalendarEvent>[];
+    for (final year in [thisYear, thisYear + 1]) {
+      for (var month = 1; month <= 12; month++) {
+        final length = Jalali(year, month, 1).monthLength;
+        for (var day = 1; day <= length; day++) {
+          yearEvents.addAll(_yearSpecificEventsFor(Jalali(year, month, day), hidden));
+        }
+      }
+    }
+
     final privateEvents = await _getAllPrivateEvents();
 
-    final all = [...publicEvents, ...privateEvents];
-    all.sort((a, b) => a.month != b.month ? a.month.compareTo(b.month) : a.day.compareTo(b.day));
+    final all = [...publicEvents, ...yearEvents, ...privateEvents];
+    all.sort((a, b) {
+      if (a.month != b.month) return a.month.compareTo(b.month);
+      if (a.day != b.day) return a.day.compareTo(b.day);
+      return (a.year ?? 0).compareTo(b.year ?? 0);
+    });
     return all;
   }
 

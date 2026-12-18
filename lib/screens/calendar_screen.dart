@@ -3,6 +3,7 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:hijri/hijri_calendar.dart';
 import 'package:intl/intl.dart';
 import '../services/events_service.dart';
+import '../services/holiday_service.dart';
 import '../services/calendar_update_service.dart';
 import '../data/iranian_holidays.dart';
 import '../utils/persian_numbers.dart';
@@ -10,42 +11,6 @@ import 'date_converter_screen.dart';
 import 'compass_screen.dart';
 import '../widgets/year_combo_field.dart';
 import 'measure_screen.dart';
-
-/// اطلاعات تعطیلی یک روز مشخص شمسی (بررسی جمعه، تعطیلات شمسی و قمری)
-class _HolidayInfo {
-  final bool isHoliday;
-  final List<String> titles;
-  final bool hasLunar;
-  const _HolidayInfo(this.isHoliday, this.titles, this.hasLunar);
-}
-
-_HolidayInfo _checkHoliday(Jalali jDate, HijriCalendar hijri) {
-  final titles = <String>[];
-  var hasLunar = false;
-
-  if (jDate.weekDay == 7) {
-    titles.add('جمعه');
-  }
-  for (final h in solarHolidays) {
-    if (h.month == jDate.month && h.day == jDate.day) titles.add(h.title);
-  }
-  // اگر برای این سال، تاریخِ رسمی دانلود شده باشد (بروزرسانی تقویم)، همان
-  // استفاده می‌شود؛ وگرنه محاسبه‌ی نجومیِ تقویم هجری.
-  final official = CalendarUpdateService.holidaysForYear(jDate.year);
-  if (official != null) {
-    for (final h in official) {
-      if (h.month == jDate.month && h.day == jDate.day) titles.add(h.title);
-    }
-  } else {
-    for (final h in lunarHolidays) {
-      if (h.month == hijri.hMonth && h.day == hijri.hDay) {
-        titles.add(h.title);
-        hasLunar = true;
-      }
-    }
-  }
-  return _HolidayInfo(titles.isNotEmpty, titles, hasLunar);
-}
 
 /// انتخاب‌گر تاریخ شمسی ساده (سه فهرست کشویی روز/ماه/سال) به‌جای تقویم
 /// میلادی پیش‌فرض فلاتر.
@@ -238,6 +203,9 @@ Future<Jalali?> showJalaliDatePicker(BuildContext context, {Jalali? initial, boo
 },
 );
 }
+
+/// اندازه‌ی نوشته‌ی مناسبت‌ها (قرمز و درشت‌تر از متن‌های معمولی)
+const double _kOccasionFontSize = 17;
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -443,7 +411,7 @@ class _MonthBlock extends StatelessWidget {
               final jDate = Jalali(year, month, day);
               final gDate = jDate.toDateTime();
               final hijri = HijriCalendar.fromDate(gDate);
-              final holidayInfo = _checkHoliday(jDate, hijri);
+              final holidayInfo = checkHoliday(jDate, hijri);
               final isToday = jDate.year == today.year && jDate.month == today.month && jDate.day == today.day;
 
               final bg = isToday
@@ -497,11 +465,18 @@ class _MonthBlock extends StatelessWidget {
     Jalali jDate,
     DateTime gDate,
     HijriCalendar hijri,
-    _HolidayInfo holidayInfo,
+    HolidayInfo holidayInfo,
   ) async {
     final events = await EventsService().getEventsForJalali(jDate);
 
     if (!context.mounted) return;
+
+    // تعطیلات رسمی خودشان داخل [events] هم هستند؛ اینجا فقط مواردی که در
+    // [events] نیامده‌اند (مثل «جمعه» یا «نوروز») جداگانه نشان داده می‌شوند.
+    final eventTitles = events.map((e) => e.title).toList();
+    final shownHolidayTitles = holidayInfo.titles
+        .where((t) => !eventTitles.any((et) => et.contains(t)))
+        .toList();
 
     showDialog(
       context: context,
@@ -519,6 +494,8 @@ class _MonthBlock extends StatelessWidget {
               ),
             ),
             padding: const EdgeInsets.all(18),
+            // اگر مناسبت‌های یک روز زیاد باشد، داخل پنجره اسکرول می‌شود
+            child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -549,29 +526,32 @@ class _MonthBlock extends StatelessWidget {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.orange.shade800),
                 ),
                 Divider(height: 26, color: Colors.deepPurple.shade100),
-                if (holidayInfo.isHoliday) ...[
-                  ...holidayInfo.titles.map((t) => Padding(
+                if (shownHolidayTitles.isNotEmpty) ...[
+                  ...shownHolidayTitles.map((t) => Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Row(
                           children: [
-                            const Icon(Icons.circle, size: 8, color: Colors.red),
+                            const Icon(Icons.circle, size: 9, color: Colors.red),
                             const SizedBox(width: 6),
                             Expanded(
                                 child: Text(t,
-                                    style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.bold))),
+                                    style: TextStyle(
+                                        color: Colors.red.shade700,
+                                        fontSize: _kOccasionFontSize,
+                                        fontWeight: FontWeight.bold))),
                           ],
                         ),
                       )),
-                  if (holidayInfo.hasLunar)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        'تاریخ‌های قمری بر پایه محاسبه نجومی است و ممکن است با اعلام رسمی یک روز اختلاف داشته باشد.',
-                        style: TextStyle(fontSize: 11, color: Colors.grey),
-                      ),
-                    ),
                 ],
-                if (events.isEmpty && !holidayInfo.isHoliday)
+                if (holidayInfo.hasLunar)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'تاریخ‌های قمری بر پایه محاسبه نجومی است و ممکن است با اعلام رسمی یک روز اختلاف داشته باشد.',
+                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                  ),
+                if (events.isEmpty && shownHolidayTitles.isEmpty)
                   const Text('مناسبتی برای این روز ثبت نشده است.', style: TextStyle(color: Colors.grey))
                 else
                   ...events.map((e) => Padding(
@@ -579,18 +559,20 @@ class _MonthBlock extends StatelessWidget {
                         child: Row(
                           children: [
                             Icon(e.isPublic ? Icons.circle : Icons.star,
-                                size: e.isPublic ? 8 : 14,
-                                color: e.isPublic ? Colors.grey : Colors.purple),
+                                size: e.isPublic ? 9 : 16,
+                                color: Colors.red),
                             const SizedBox(width: 6),
                             Expanded(
                                 child: Text(e.title,
                                     style: TextStyle(
-                                        color: e.isPublic ? Colors.black87 : Colors.purple.shade700,
-                                        fontWeight: FontWeight.w600))),
+                                        color: Colors.red.shade700,
+                                        fontSize: _kOccasionFontSize,
+                                        fontWeight: FontWeight.bold))),
                           ],
                         ),
                       )),
               ],
+            ),
             ),
           ),
         );
@@ -628,7 +610,7 @@ class _EventsListViewState extends State<_EventsListView> {
     super.dispose();
   }
 
-  String _eventKey(CalendarEvent e) => e.id ?? '${e.month}-${e.day}-${e.title}';
+  String _eventKey(CalendarEvent e) => e.id ?? '${e.year ?? ''}-${e.month}-${e.day}-${e.title}';
 
   Future<void> _load() async {
     final events = await widget.eventsService.getAllEvents();
@@ -857,11 +839,17 @@ class _EventsListViewState extends State<_EventsListView> {
                           : null,
                       child: ListTile(
                         leading: Icon(e.isPublic ? Icons.public : Icons.star,
-                            color: e.isPublic ? Colors.grey : Colors.purple),
-                        title: Text(e.title, style: TextStyle(fontWeight: isJustAdded ? FontWeight.bold : FontWeight.normal)),
+                            color: e.isHoliday ? Colors.red : (e.isPublic ? Colors.grey : Colors.purple)),
+                        title: Text(e.title,
+                            style: TextStyle(
+                                color: Colors.red.shade700,
+                                fontSize: _kOccasionFontSize,
+                                fontWeight: FontWeight.bold)),
                         subtitle: Text(
                             '${toPersianDigits(e.day.toString())} ${Jalali(1400, e.month, 1).formatter.mN}${e.year != null ? ' ${toPersianDigits(e.year.toString())}' : ''}'),
-                        trailing: isJustAdded
+                        trailing: e.isHoliday
+                            ? null
+                            : isJustAdded
                             ? Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

@@ -231,20 +231,24 @@ class _ReminderScreenState extends State<ReminderScreen> with SingleTickerProvid
 
   Future<void> _openAddOrEdit(ReminderCategory category, {Reminder? existing}) async {
     // پنجره‌ی کوچکِ افزودن/ویرایش بالاترین نقطه‌ی صفحه قرار می‌گیرد (نه پایین
-    // یا وسط). فقط با «ذخیره» یا «انصراف» بسته می‌شود؛ لمس بیرون از پنجره آن
-    // را نمی‌بندد.
-    final saved = await showDialog<Reminder>(
+    // یا وسط). دکمه‌ی «ذخیره» و «انصراف» ندارد: هر تغییری که کاربر می‌دهد
+    // خودکار ذخیره می‌شود و پنجره با ✕ یا لمسِ بیرون از آن بسته می‌شود.
+    await showDialog<void>(
       context: context,
-      barrierDismissible: false,
-      builder: (_) => _ReminderEditSheet(category: category, existing: existing),
+      builder: (_) => _ReminderEditSheet(
+        category: category,
+        existing: existing,
+        onChanged: _persistReminder,
+      ),
     );
-    if (saved == null) return;
+    if (mounted) await _load();
+  }
 
-    if (existing == null) {
-      await _storage.addReminder(saved);
-    } else {
-      await _storage.updateReminder(saved);
-    }
+  /// ذخیره‌ی خودکارِ یک یادآوری (جدید یا ویرایش‌شده) و زمان‌بندی اعلانش.
+  /// [ReminderStorageService.updateReminder] اگر یادآوری هنوز در لیست نباشد،
+  /// آن را اضافه می‌کند؛ پس برای یادآوریِ تازه هم همین تابع کافی است.
+  Future<void> _persistReminder(Reminder saved) async {
+    await _storage.updateReminder(saved);
     // لیست را همین الان به‌روزرسانی کن؛ زمان‌بندی اعلان ممکن است روی برخی
     // گوشی‌ها (به‌خصوص بار اول) چند ثانیه طول بکشد و نباید صفحه را معطل کند.
     await _load();
@@ -505,7 +509,11 @@ class _ReminderCard extends StatelessWidget {
 class _ReminderEditSheet extends StatefulWidget {
   final ReminderCategory category;
   final Reminder? existing;
-  const _ReminderEditSheet({required this.category, this.existing});
+
+  /// هر بار که تغییری معتبر باشد (بعد از کمی مکث)، با یادآوریِ کامل صدا زده
+  /// می‌شود تا ذخیره شود.
+  final Future<void> Function(Reminder reminder) onChanged;
+  const _ReminderEditSheet({required this.category, this.existing, required this.onChanged});
 
   @override
   State<_ReminderEditSheet> createState() => _ReminderEditSheetState();
@@ -513,6 +521,21 @@ class _ReminderEditSheet extends StatefulWidget {
 
 class _ReminderEditSheetState extends State<_ReminderEditSheet> {
   final _notifications = NotificationService();
+
+  // ---- ذخیره‌ی خودکار ----
+  // شناسه‌ی یادآوری از همان ابتدا ثابت است تا چند ذخیره‌ی پشت‌سرهم، یک
+  // یادآوری را به‌روز کنند (نه چند یادآوریِ تازه بسازند).
+  late final int _reminderId;
+  // آخرین نسخه‌ی ذخیره‌شده (یا همان یادآوریِ در حال ویرایش)؛ برای حفظ
+  // createdAt / lastFiredAt / وضعیتِ فعال بودن.
+  Reminder? _lastSaved;
+  Timer? _debounce;
+  bool _dirty = false;
+  bool _savedOnce = false;
+  // ذخیره‌ها پشت‌سرهم و به‌ترتیب انجام می‌شوند تا دو نوشتن هم‌زمان روی
+  // حافظه‌ی گوشی، همدیگر را خراب نکنند.
+  Future<void> _saveChain = Future<void>.value();
+
   late final TextEditingController _nameController;
   late final TextEditingController _doseOrNoteController;
   late final TextEditingController _intervalController;
@@ -543,6 +566,9 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
   void initState() {
     super.initState();
     final e = widget.existing;
+    _lastSaved = e;
+    _savedOnce = e != null;
+    _reminderId = e?.id ?? DateTime.now().millisecondsSinceEpoch.remainder(2000000000);
     _nameController = TextEditingController(text: e?.title ?? '');
     _doseOrNoteController = TextEditingController(text: _isMed ? (e?.dose ?? '') : (e?.note ?? ''));
     _intervalController = TextEditingController(text: e?.repeatInterval?.toString() ?? '');
@@ -575,6 +601,13 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
 
   @override
   void dispose() {
+    // اگر کاربر درست قبل از بستنِ پنجره چیزی را تغییر داده، همین الان ذخیره
+    // شود (قبل از آزاد شدنِ کنترلرها).
+    _debounce?.cancel();
+    if (_dirty) {
+      final r = _buildReminder();
+      if (r != null) _enqueueSave(r);
+    }
     _nameController.dispose();
     _doseOrNoteController.dispose();
     _intervalController.dispose();
@@ -584,7 +617,10 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
 
   Future<void> _pickTime() async {
     final picked = await showBigHourTimePicker(context, initial: _time);
-    if (picked != null) setState(() => _time = picked);
+    if (picked != null) {
+      setState(() => _time = picked);
+      _touch(immediate: true);
+    }
   }
 
   void _onCycleDaysChanged(String text) {
@@ -601,12 +637,16 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
       }
       if (_cycleTodayDay > n) _cycleTodayDay = n;
     });
+    _touch();
   }
 
   Future<void> _pickCycleTime(int index) async {
     final m = _cycleMinutes[index];
     final picked = await showBigHourTimePicker(context, initial: TimeOfDay(hour: m ~/ 60, minute: m % 60));
-    if (picked != null) setState(() => _cycleMinutes[index] = picked.hour * 60 + picked.minute);
+    if (picked != null) {
+      setState(() => _cycleMinutes[index] = picked.hour * 60 + picked.minute);
+      _touch(immediate: true);
+    }
   }
 
   Widget _buildCycleSection() {
@@ -678,7 +718,10 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => setState(() => _cyclePaused[i] = !_cyclePaused[i]),
+                      onTap: () {
+                        setState(() => _cyclePaused[i] = !_cyclePaused[i]);
+                        _touch(immediate: true);
+                      },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                         child: Icon(
@@ -707,27 +750,42 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
             for (var d = 1; d <= n; d++)
               DropdownMenuItem(value: d, child: Text(toPersianDigits('روز $d'))),
           ],
-          onChanged: (v) => setState(() => _cycleTodayDay = v ?? 1),
+          onChanged: (v) {
+            setState(() => _cycleTodayDay = v ?? 1);
+            _touch(immediate: true);
+          },
         ),
       ],
     );
   }
 
-  void _save() {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      _showSnack('لطفاً عنوان را وارد کنید');
-      return;
+  /// پیامِ اشکالِ فعلیِ فرم (یا null اگر همه‌چیز معتبر است). به‌جای SnackBar،
+  /// همین پیام زیر عنوانِ پنجره نشان داده می‌شود و تا درست نشود، ذخیره‌ای
+  /// انجام نمی‌شود.
+  String? _validate() {
+    if (_nameController.text.trim().isEmpty) {
+      return _isMed ? 'برای ذخیره، نام دارو را بنویسید' : 'برای ذخیره، عنوان را بنویسید';
     }
     final isCycle = _repeatType == RepeatType.cycle;
     if (isCycle && (_cycleMinutes.length < _minCycleDays || _cycleMinutes.length > _maxCycleDays)) {
-      _showSnack('تعداد روزهای برنامه باید بین ${toPersianDigits(_minCycleDays.toString())} تا ${toPersianDigits(_maxCycleDays.toString())} باشد');
-      return;
+      return 'تعداد روزهای برنامه باید بین ${toPersianDigits(_minCycleDays.toString())} تا ${toPersianDigits(_maxCycleDays.toString())} باشد';
     }
     if (isCycle && _cyclePaused.every((p) => p)) {
-      _showSnack('حداقل یکی از روزهای برنامه باید فعال باشد');
-      return;
+      return 'حداقل یکی از روزهای برنامه باید فعال باشد';
     }
+    final needsInterval = _repeatType == RepeatType.everyXDays || _repeatType == RepeatType.everyXHours;
+    final interval = int.tryParse(normalizeDigitsToAscii(_intervalController.text.trim()));
+    if (needsInterval && (interval == null || interval <= 0)) {
+      return 'لطفاً عدد تکرار معتبر (بزرگ‌تر از صفر) وارد کنید';
+    }
+    return null;
+  }
+
+  /// یادآوریِ کامل را از روی فرم می‌سازد؛ اگر فرم معتبر نباشد null.
+  Reminder? _buildReminder() {
+    if (_validate() != null) return null;
+    final name = _nameController.text.trim();
+    final isCycle = _repeatType == RepeatType.cycle;
     // ساعتِ روزهای متوقف با -۱ ذخیره می‌شود
     final savedCycle = <int>[
       for (var i = 0; i < _cycleMinutes.length; i++)
@@ -737,36 +795,84 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
     final now = DateTime.now();
     final needsInterval = _repeatType == RepeatType.everyXDays || _repeatType == RepeatType.everyXHours;
     final interval = int.tryParse(normalizeDigitsToAscii(_intervalController.text.trim()));
-    if (needsInterval && (interval == null || interval <= 0)) {
-      _showSnack('لطفاً عدد تکرار معتبر (بزرگ‌تر از صفر) وارد کنید');
-      return;
-    }
 
-    final existing = widget.existing;
-    final result = Reminder(
-      id: existing?.id ?? DateTime.now().millisecondsSinceEpoch.remainder(2000000000),
+    final prev = _lastSaved;
+    return Reminder(
+      id: _reminderId,
       category: widget.category,
       title: name,
-      dose: _isMed ? _doseOrNoteController.text.trim() : (existing?.dose ?? ''),
-      note: !_isMed ? _doseOrNoteController.text.trim() : (existing?.note ?? ''),
+      dose: _isMed ? _doseOrNoteController.text.trim() : (prev?.dose ?? ''),
+      note: !_isMed ? _doseOrNoteController.text.trim() : (prev?.note ?? ''),
       hour: isCycle ? firstActive ~/ 60 : _time.hour,
       minute: isCycle ? firstActive % 60 : _time.minute,
       repeatType: _repeatType,
       repeatInterval: needsInterval ? interval : null,
       cycleMinutes: isCycle ? savedCycle : <int>[],
       cycleStart: isCycle ? DateTime(now.year, now.month, now.day - (_cycleTodayDay - 1)) : null,
-      isActive: existing?.isActive ?? true,
+      isActive: prev?.isActive ?? true,
       // شروعِ «هر چند روز یک‌بار» همان createdAt است (مبنای شمارش)؛ با گزینه‌ی
       // «زمان شروع» به امروز یا چند روز دیگر منتقل می‌شود.
       createdAt: (_repeatType == RepeatType.everyXDays && _startOffsetDays != _keepStart)
           ? DateTime(now.year, now.month, now.day + _startOffsetDays)
-          : existing?.createdAt,
-      lastFiredAt: existing?.lastFiredAt,
+          : prev?.createdAt,
+      lastFiredAt: prev?.lastFiredAt,
       soundEnabled: _soundEnabled,
       vibrationEnabled: _vibrationEnabled,
     );
+  }
 
-    Navigator.of(context).pop(result);
+  /// بعد از هر تغییرِ کاربر صدا زده می‌شود. تغییرهای متنی با کمی تأخیر (تا
+  /// کاربر تایپ را تمام کند) و تغییرهای دیگر (ساعت، سوییچ و ...) تقریباً
+  /// فوری ذخیره می‌شوند.
+  void _touch({bool immediate = false}) {
+    _dirty = true;
+    _debounce?.cancel();
+    _debounce = Timer(
+      immediate ? const Duration(milliseconds: 150) : const Duration(milliseconds: 700),
+      _flushSave,
+    );
+    // برای به‌روز شدنِ پیامِ وضعیت (✓ ذخیره شد / اشکال فرم)
+    if (mounted) setState(() {});
+  }
+
+  void _flushSave() {
+    if (!_dirty) return;
+    final r = _buildReminder();
+    if (r == null) return; // فرم هنوز کامل نیست؛ با تغییرِ بعدی دوباره امتحان می‌شود
+    _dirty = false;
+    _enqueueSave(r);
+    if (mounted) setState(() => _savedOnce = true);
+  }
+
+  void _enqueueSave(Reminder r) {
+    _lastSaved = r;
+    _saveChain = _saveChain.then((_) => widget.onChanged(r)).catchError((Object _) {
+      // خطای ذخیره‌سازی نباید پنجره را از کار بیندازد.
+    });
+  }
+
+  /// خطِ وضعیت زیر عنوان: اشکالِ فرم، یا تأییدِ ذخیره‌ی خودکار.
+  Widget _buildStatusLine() {
+    final problem = _dirty ? _validate() : null;
+    final String text;
+    final Color color;
+    if (problem != null) {
+      text = problem;
+      color = const Color(0xFFE8590C);
+    } else if (_dirty) {
+      text = 'در حال ذخیره...';
+      color = Colors.black45;
+    } else if (_savedOnce) {
+      text = '✓ تغییرات خودکار ذخیره می‌شود';
+      color = const Color(0xFF2B8A3E);
+    } else {
+      text = 'اطلاعات را که وارد کنید، خودکار ذخیره می‌شود';
+      color = Colors.black45;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color)),
+    );
   }
 
   void _showSnack(String msg) {
@@ -778,10 +884,7 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
     final needsInterval = _repeatType == RepeatType.everyXDays || _repeatType == RepeatType.everyXHours;
     final isCycle = _repeatType == RepeatType.cycle;
 
-    return PopScope(
-      // دکمه‌ی برگشتِ گوشی هم پنجره را نمی‌بندد؛ فقط «ذخیره»/«انصراف».
-      canPop: false,
-      child: Align(
+    return Align(
       // پنجره بالای صفحه می‌نشیند و تا جای ممکن از پایین فاصله دارد.
       alignment: Alignment.topCenter,
       child: Padding(
@@ -813,12 +916,25 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                   decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(4)),
                 ),
               ),
-              Text(
-                widget.existing == null
-                    ? (_isMed ? 'افزودن یادآوری دارو' : 'افزودن یادآوری روزمره')
-                    : 'ویرایش یادآوری',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.existing == null
+                          ? (_isMed ? 'افزودن یادآوری دارو' : 'افزودن یادآوری روزمره')
+                          : 'ویرایش یادآوری',
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'بستن',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, color: Colors.black54),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
               ),
+              _buildStatusLine(),
               const SizedBox(height: 16),
 
               _FieldLabel(text: _isMed ? 'نام دارو' : 'عنوان یادآوری', color: const Color(0xFF4F6EF7)),
@@ -826,6 +942,7 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                 controller: _nameController,
                 hint: _isMed ? 'مثلاً کلسیم ۱۰۰۰' : 'مثلاً آب دادن به گل‌ها',
                 fillColor: const Color(0xFF4CAF50),
+                onChanged: (_) => _touch(),
               ),
               const SizedBox(height: 14),
 
@@ -838,13 +955,17 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                 hint: _isMed ? 'مثلاً قبل از غذا' : 'یادداشت تکمیلی...',
                 fillColor: _isMed ? const Color(0xFFFF922B) : const Color(0xFF15AABF),
                 maxLines: _isMed ? 1 : 3,
+                onChanged: (_) => _touch(),
               ),
               const SizedBox(height: 14),
 
               _FieldLabel(text: 'تکرار', color: const Color(0xFF20C997)),
               _RepeatTypeSelector(
                 value: _repeatType,
-                onChanged: (v) => setState(() => _repeatType = v),
+                onChanged: (v) {
+                  setState(() => _repeatType = v);
+                  _touch(immediate: true);
+                },
               ),
               if (needsInterval) ...[
                 const SizedBox(height: 14),
@@ -859,6 +980,7 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                   hint: _repeatType == RepeatType.everyXDays ? 'مثلاً ۴' : 'مثلاً ۸',
                   fillColor: const Color(0xFFF06595),
                   keyboardType: TextInputType.number,
+                  onChanged: (_) => _touch(),
                 ),
                 if (_repeatType == RepeatType.everyXDays) ...[
                   const SizedBox(height: 14),
@@ -884,7 +1006,10 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                                   : toPersianDigits('$d روز دیگر')),
                         ),
                     ],
-                    onChanged: (v) => setState(() => _startOffsetDays = v ?? 0),
+                    onChanged: (v) {
+                      setState(() => _startOffsetDays = v ?? 0);
+                      _touch(immediate: true);
+                    },
                   ),
                 ],
               ],
@@ -966,7 +1091,10 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                   children: [
                     SwitchListTile(
                       value: _soundEnabled,
-                      onChanged: (v) => setState(() => _soundEnabled = v),
+                      onChanged: (v) {
+                        setState(() => _soundEnabled = v);
+                        _touch(immediate: true);
+                      },
                       activeColor: _color,
                       contentPadding: EdgeInsets.zero,
                       title: const Text('پخش صدا', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
@@ -975,7 +1103,10 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                     Divider(height: 1, color: _color.withOpacity(0.15)),
                     SwitchListTile(
                       value: _vibrationEnabled,
-                      onChanged: (v) => setState(() => _vibrationEnabled = v),
+                      onChanged: (v) {
+                        setState(() => _vibrationEnabled = v);
+                        _touch(immediate: true);
+                      },
                       activeColor: _color,
                       contentPadding: EdgeInsets.zero,
                       title: const Text('لرزش (ویبره)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
@@ -984,44 +1115,6 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
-
-              Row(
-                children: [
-                  if (widget.existing != null) ...[
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(foregroundColor: Colors.red, padding: const EdgeInsets.symmetric(vertical: 14)),
-                        onPressed: () => Navigator.of(context).pop(null),
-                        child: const Text('انصراف از ویرایش'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ] else ...[
-                    Expanded(
-                      child: TextButton(
-                        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                        onPressed: () => Navigator.of(context).pop(null),
-                        child: const Text('انصراف'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _color,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: _save,
-                      child: const Text('ذخیره', style: TextStyle(fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -1029,7 +1122,6 @@ class _ReminderEditSheetState extends State<_ReminderEditSheet> {
     ),
       ),
       ),
-    ),
     );
   }
 }

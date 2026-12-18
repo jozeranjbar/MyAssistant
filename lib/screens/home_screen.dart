@@ -787,8 +787,9 @@ class _TodayCalendarCard extends StatelessWidget {
                       child: Text(
                         e.isPublic ? e.title : '★ ${e.title}',
                         style: TextStyle(
-                          color: Colors.green.shade900,
-                          fontSize: 13,
+                          color: Colors.red.shade700,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     )),

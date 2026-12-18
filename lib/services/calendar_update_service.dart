@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../data/official_holidays_data.dart';
 import '../utils/persian_numbers.dart';
 
 /// یک تعطیلیِ رسمیِ متغیر (مثل عید فطر) با تاریخِ «شمسی»
@@ -60,8 +61,16 @@ class CalendarUpdateService {
 
   static Map<int, List<OfficialHoliday>> _byYear = {};
 
-  /// تعطیلاتِ رسمیِ متغیرِ یک سال؛ اگر برای آن سال داده‌ای نباشد null
-  static List<OfficialHoliday>? holidaysForYear(int jalaliYear) => _byYear[jalaliYear];
+  static final Map<int, List<OfficialHoliday>> _builtInByYear = {
+    for (final entry in builtInLunarHolidays.entries)
+      entry.key: [for (final h in entry.value) OfficialHoliday(h.month, h.day, h.title)],
+  };
+
+  /// تعطیلاتِ رسمیِ متغیرِ یک سال؛ اگر برای آن سال داده‌ای نباشد null.
+  /// اول فهرستِ دانلودشده (بروزرسانی تقویم) و بعد فهرستِ آماده‌ی داخل برنامه
+  /// (سال‌های ۱۴۰۵ و ۱۴۰۶) استفاده می‌شود.
+  static List<OfficialHoliday>? holidaysForYear(int jalaliYear) =>
+      _byYear[jalaliYear] ?? _builtInByYear[jalaliYear];
 
   /// بارگذاریِ آخرین نسخه‌ی ذخیره‌شده (هنگام شروع برنامه)
   static Future<void> loadCached() async {
