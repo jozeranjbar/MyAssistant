@@ -160,7 +160,7 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
         val clockColor = 0xFFFFD700.toInt() // زرد طلایی (ساعت)
         val darkBlueColor = 0xFF0D47A1.toInt() // آبی غلیظ (شهر/دما/وضعیت آسمان)
         val holidayColor = 0xFFA31515.toInt() // قرمز تیره (مناسبت‌های تعطیل)
-        val otherOccasionColor = 0xFF7CFC00.toInt() // سبز روشن (مناسبت‌های غیرتعطیل)
+        val otherOccasionColor = 0xFF006400.toInt() // سبز غلیظ (مناسبت‌های غیرتعطیل)
         val darkGreenColor = 0xFF1B5E20.toInt() // سبز غلیظ (روز هفته)
         val dateColor = 0xFF000000.toInt() // سیاه (تاریخ‌های شمسی/قمری/میلادی)
 
