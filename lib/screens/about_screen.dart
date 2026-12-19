@@ -251,7 +251,7 @@ class _AboutScreenState extends State<AboutScreen> {
                                 const Text('🔄 بروزرسانی تقویم', style: _featureTitleStyle),
                                 const SizedBox(height: 3),
                                 const Text(
-                                  'برای دریافت آخرین تاریخ تعطیلات رسمی (قمری و مذهبی)، گوشی را به اینترنت وصل کنید و دکمه زیر را بزنید.',
+                                  'برای بروز رسانی تقویم ، گوشی خود را به اینترنت وصل کنید و دکمه زیر را بزنید .',
                                   style: _featureBodyStyle,
                                 ),
                                 const SizedBox(height: 10),
