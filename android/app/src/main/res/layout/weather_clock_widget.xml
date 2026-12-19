@@ -29,7 +29,7 @@
         android:textDirection="rtl"
         android:textAlignment="gravity"
         android:textColor="#FFFFFF"
-        android:shadowColor="#8030135C"
+        android:shadowColor="#A030135C"
         android:shadowDx="0"
         android:shadowDy="1"
         android:shadowRadius="2.5"
