@@ -147,20 +147,20 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
 
     /**
      * ساخت کاملِ RemoteViews، دقیقاً به همین ترتیب:
-     * ساعت (سفید، فونت ۳۰) ← شهر+دما+وضعیت‌آسمان (آبی غلیظ، بدون نقطه‌ی
+     * ساعت (زرد غلیظ، فونت ۳۰) ← شهر+دما+وضعیت‌آسمان (آبی غلیظ، بدون نقطه‌ی
      * داخلی) ← •(سفید) ← هفته (سبز غلیظ) ← روز/ماه شمسی ← روز/ماه قمری ←
      * روز/ماه میلادی (این سه‌تای آخر بدون نقطه، فقط با فاصله) ← •(سفید) ←
-     * مناسبت‌های امروز (تعطیل‌ها قرمز، بقیه آبی). مناسبت‌ها آخرِ متن‌اند؛ اگر جا نشود،
+     * مناسبت‌های امروز (تعطیل‌ها قرمز، بقیه سبز). مناسبت‌ها آخرِ متن‌اند؛ اگر جا نشود،
      * ادامه‌شان با «…» بریده می‌شود.
      */
     private fun buildViews(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int): RemoteViews {
         val widgetData = HomeWidgetPlugin.getData(context)
         val views = RemoteViews(context.packageName, R.layout.weather_clock_widget)
 
-        val clockColor = 0xFFFFFFFF.toInt() // سفید (ساعت)
+        val clockColor = 0xFFE89B00.toInt() // زرد غلیظ (ساعت)
         val darkBlueColor = 0xFF0D47A1.toInt() // آبی غلیظ (شهر/دما/وضعیت آسمان)
         val holidayColor = 0xFFA31515.toInt() // قرمز تیره (مناسبت‌های تعطیل)
-        val otherOccasionColor = 0xFF0D47A1.toInt() // آبی غلیظ (مناسبت‌های غیرتعطیل)
+        val otherOccasionColor = 0xFF1B5E20.toInt() // سبز غلیظ (مناسبت‌های غیرتعطیل)
         val darkGreenColor = 0xFF1B5E20.toInt() // سبز غلیظ (روز هفته)
         val dateColor = 0xFF000000.toInt() // سیاه (تاریخ‌های شمسی/قمری/میلادی)
 
