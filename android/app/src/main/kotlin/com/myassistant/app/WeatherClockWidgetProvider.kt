@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,16 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
 
         // اندازه‌ی پایه‌ی فونت متن (بر حسب sp) که بقیه‌ی اندازه‌ها نسبت به آن محاسبه می‌شوند
         private const val BASE_TEXT_SIZE_SP = 14f
+
+        // برای تخمینِ تعداد سطرهایی که در ارتفاعِ فعلیِ ویجت جا می‌شود (بر حسب dp):
+        // سطرِ اول (دارای ساعتِ بزرگ)، هر سطرِ بعدی، و حاشیه‌ی بالا و پایین.
+        // چون سیستم اندازه‌ی واقعیِ متن را به ویجت نمی‌دهد، این‌ها تخمینی و کمی
+        // محتاطانه‌اند تا آخرین سطر نیمه‌بریده نشود و «…» درست نشان داده شود.
+        private const val FIRST_LINE_DP = 40
+        private const val OTHER_LINE_DP = 19
+        private const val VERTICAL_PADDING_DP = 8
+        private const val DEFAULT_MAX_LINES = 3
+        private const val MAX_LINES_CAP = 8
 
         private fun buildTickPendingIntent(context: Context): PendingIntent {
             val intent = Intent(context, WeatherClockWidgetProvider::class.java).apply {
@@ -92,6 +103,26 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        /**
+         * تعداد سطرهایی از متنِ ویجت که در ارتفاعِ فعلیِ آن جا می‌شود. اگر متن
+         * بیشتر باشد، TextView با ellipsize=end آخرِ سطرِ آخر را با «…» می‌بُرد.
+         * اگر ارتفاع در دسترس نبود، همان سقفِ قدیمی (۳ سطر) استفاده می‌شود.
+         */
+        private fun estimateMaxLines(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int): Int {
+            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val portrait = context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+            // در حالت عمودی ارتفاعِ ویجت = MAX_HEIGHT و در حالت افقی = MIN_HEIGHT
+            val heightDp = if (portrait) {
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            } else {
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            }
+            if (heightDp <= 0) return DEFAULT_MAX_LINES
+            val available = heightDp - VERTICAL_PADDING_DP - FIRST_LINE_DP
+            val lines = 1 + (if (available > 0) available / OTHER_LINE_DP else 0)
+            return lines.coerceIn(1, MAX_LINES_CAP)
+        }
+
         private fun cancelPeriodicTick(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             alarmManager.cancel(buildTickPendingIntent(context))
@@ -116,10 +147,11 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
 
     /**
      * ساخت کاملِ RemoteViews، دقیقاً به همین ترتیب:
-     * ساعت (زرد طلایی، فونت ۳۰) ← •(سفید) ← شهر+دما+وضعیت‌آسمان (آبی غلیظ،
-     * بدون نقطه‌ی داخلی) ← •(سفید) ← عدد و کلمه‌ی یادآوری ← •(سفید) ←
-     * هفته (سبز غلیظ) ← روز/ماه شمسی ← روز/ماه قمری ← روز/ماه میلادی
-     * (این سه‌تای آخر بدون هیچ نقطه‌ای، فقط با فاصله از هم جدا می‌شوند).
+     * ساعت (زرد طلایی، فونت ۳۰) ← شهر+دما+وضعیت‌آسمان (آبی غلیظ، بدون نقطه‌ی
+     * داخلی) ← •(سفید) ← هفته (سبز غلیظ) ← روز/ماه شمسی ← روز/ماه قمری ←
+     * روز/ماه میلادی (این سه‌تای آخر بدون نقطه، فقط با فاصله) ← •(سفید) ←
+     * مناسبت‌های امروز (قرمز تیره). مناسبت‌ها آخرِ متن‌اند؛ اگر جا نشود،
+     * ادامه‌شان با «…» بریده می‌شود.
      */
     private fun buildViews(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int): RemoteViews {
         val widgetData = HomeWidgetPlugin.getData(context)
@@ -127,7 +159,7 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
 
         val goldColor = 0xFFFFD700.toInt() // زرد طلایی (ساعت)
         val darkBlueColor = 0xFF0D47A1.toInt() // آبی غلیظ (شهر/دما/وضعیت آسمان)
-        val reminderColor = 0xFFFFD54F.toInt() // زرد (یادآوری)
+        val occasionColor = 0xFF8B0000.toInt() // قرمز تیره (مناسبت‌های امروز)
         val darkGreenColor = 0xFF1B5E20.toInt() // سبز غلیظ (روز هفته)
         val dateColor = 0xFF000000.toInt() // سیاه (تاریخ‌های شمسی/قمری/میلادی)
 
@@ -135,7 +167,6 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
         val city = FlowItem(widgetData.getString("city_name", "—") ?: "—", darkBlueColor, 1.0f, ItemStyle.BOLD)
         val temp = FlowItem(widgetData.getString("temperature", "--") ?: "--", darkBlueColor, 1.3f, ItemStyle.BOLD)
         val emoji = FlowItem(widgetData.getString("weather_emoji", "🌤️") ?: "🌤️", darkBlueColor, 1.4f, ItemStyle.REGULAR)
-        val reminder = FlowItem(widgetData.getString("reminder_text", "0 یادآوری") ?: "0 یادآوری", reminderColor, 0.9f, ItemStyle.BOLD)
         // هفته/شمسی/میلادی به‌صورت بومی و زنده محاسبه می‌شوند (نه از حافظه‌ی
         // مشترک) تا همیشه، حتی بلافاصله بعد از روشن‌شدنِ گوشی، درست باشند.
         val today = Calendar.getInstance()
@@ -157,20 +188,30 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
             dateColor, 0.8f, ItemStyle.REGULAR,
         )
 
+        // مناسبت‌های امروز را فقط وقتی نشان بده که برای همین «امروز» ذخیره شده باشند
+        // (بعد از نیمه‌شب تا بروزرسانیِ بعدی، مناسبت‌های دیروز نمایش داده نمی‌شوند).
+        val occasionsDate = widgetData.getString("occasions_date", "") ?: ""
+        val occasionsText = widgetData.getString("occasions_text", "") ?: ""
+        val showOccasions = occasionsText.isNotEmpty() && occasionsDate == "$gy-$gm-$gd"
+
         val dot = "  •  "
         val builder = SpannableStringBuilder()
         appendItem(builder, clock, "")
         appendItem(builder, city, " ")
         appendItem(builder, temp, " ")
         appendItem(builder, emoji, " ")
-        appendItem(builder, reminder, dot)
         appendItem(builder, weekdayText, dot)
         appendItem(builder, dateShamsi, " ")
         appendItem(builder, dateHijri, " ")
         appendItem(builder, dateGregorian, " ")
+        if (showOccasions) {
+            appendItem(builder, FlowItem(occasionsText, occasionColor, 0.9f, ItemStyle.BOLD), dot)
+        }
 
         views.setTextViewText(R.id.widget_content, builder)
         views.setTextViewTextSize(R.id.widget_content, android.util.TypedValue.COMPLEX_UNIT_SP, BASE_TEXT_SIZE_SP)
+        // فقط به اندازه‌ی ارتفاعِ ویجت سطر نشان بده؛ بقیه با «…» بریده می‌شود
+        views.setInt(R.id.widget_content, "setMaxLines", estimateMaxLines(context, appWidgetManager, appWidgetId))
 
         return views
     }

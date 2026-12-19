@@ -169,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     try {
       await _refreshAllWeather();
-      await _updateWidget(reminders);
+      await _updateWidget();
       await _maybePromptAddWidget();
     } catch (error, stackTrace) {
       logError('HomeScreen._loadEverything(extras)', error, stackTrace);
@@ -178,15 +178,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _updateWidget(List<Reminder> reminders) async {
-    // تاریخ، روز هفته و تعداد یادآوری‌ها باید همیشه در ویجت نمایش داده شوند،
+  Future<void> _updateWidget() async {
+    // تاریخ، روز هفته و مناسبت‌های امروز باید همیشه در ویجت نمایش داده شوند،
     // حتی اگر کاربر هنوز هیچ شهری برای آب‌وهوا انتخاب نکرده باشد. فقط نام
     // شهر و دما به وجود لوکیشن بستگی دارند.
     final firstLoc = _locations.isNotEmpty ? _locations.first : null;
     await WidgetService.updateWidgetData(
       location: firstLoc,
       weather: firstLoc != null ? _weatherByLocation[firstLoc.id] : null,
-      reminders: reminders,
     );
   }
 

@@ -4,8 +4,10 @@ import 'package:hijri/hijri_calendar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/weather_location.dart';
 import '../models/weather_data.dart';
-import '../models/reminder.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 import '../data/iranian_holidays.dart';
+import 'calendar_update_service.dart';
+import 'events_service.dart';
 import '../utils/app_log.dart';
 
 /// انتخاب ایموجی پوشش ابر متناسب با وضعیت هوا و زمان روز/شب.
@@ -29,8 +31,8 @@ String _cloudCoverageEmoji(WeatherData? weather, bool isDay) {
   return isDay ? '🌤️' : '🌙';
 }
 
-/// این سرویس اطلاعات لازم برای ویجت صفحه اصلی گوشی (شهر، دما، ساعت، تاریخ،
-/// تعداد یادآوری‌های امروز) را در حافظه مشترک با بخش بومی اندروید ذخیره
+/// این سرویس اطلاعات لازم برای ویجت صفحه اصلی گوشی (شهر، دما، تاریخ قمری و
+/// مناسبت‌های امروز) را در حافظه مشترک با بخش بومی اندروید ذخیره
 /// می‌کند و به ویجت اعلام می‌کند که خودش را بازسازی کند.
 class WidgetService {
   static const _pinChannel = MethodChannel('com.myassistant.app/widget_pin');
@@ -38,8 +40,8 @@ class WidgetService {
 
   static const String androidWidgetName = 'WeatherClockWidgetProvider';
 
-  /// بروزرسانی اطلاعات ویجت با آخرین وضعیت آب‌وهوای اولین لوکیشن و تعداد
-  /// یادآوری‌های فعال امروز. توجه: ساعت، هفته، تاریخِ شمسی و میلادی دیگر
+  /// بروزرسانی اطلاعات ویجت با آخرین وضعیت آب‌وهوای اولین لوکیشن و مناسبت‌های
+  /// امروز. توجه: ساعت، هفته، تاریخِ شمسی و میلادی دیگر
   /// اینجا محاسبه نمی‌شوند؛ چون سمتِ بومیِ ویجت
   /// (WeatherClockWidgetProvider.kt) خودش آن‌ها را هر دقیقه زنده محاسبه
   /// می‌کند تا حتی بلافاصله بعد از روشن‌شدنِ گوشی هم درست باشند. فقط
@@ -48,17 +50,13 @@ class WidgetService {
   static Future<void> updateWidgetData({
     WeatherLocation? location,
     WeatherData? weather,
-    List<Reminder> reminders = const [],
   }) async {
     try {
       final gDate = DateTime.now();
       final hijri = HijriCalendar.fromDate(gDate);
       final dateHijri = '${hijri.hDay} ${hijriMonthNamesFa[hijri.hMonth - 1]}';
 
-      // تعداد یادآوری‌های فعالِ امروز که هنوز نرسیده‌اند یا کمتر از ۲ ساعت
-      // از وقتشان گذشته است (هر دو دسته‌ی دارو و روزمره)
-      final activeCount = reminders.where((r) => r.isActive && r.pendingOccurrence() != null).length;
-      final reminderText = '$activeCount یادآوری';
+      final occasionsText = await _todayOccasionsText();
 
       final hour = gDate.hour;
       final isDay = hour >= 6 && hour < 18;
@@ -68,7 +66,11 @@ class WidgetService {
           'temperature', weather != null ? '${weather.temperature.round()}°' : '--');
       await HomeWidget.saveWidgetData<String>('weather_emoji', _cloudCoverageEmoji(weather, isDay));
       await HomeWidget.saveWidgetData<String>('date_hijri', dateHijri);
-      await HomeWidget.saveWidgetData<String>('reminder_text', reminderText);
+      // مناسبت‌های امروز، همراه با تاریخِ میلادیِ همان روز؛ ویجت فقط وقتی آن‌ها را
+      // نشان می‌دهد که تاریخ‌شان با «امروزِ» خودش یکی باشد (تا بعد از نیمه‌شب،
+      // مناسبت‌های دیروز نمایش داده نشوند).
+      await HomeWidget.saveWidgetData<String>('occasions_text', occasionsText);
+      await HomeWidget.saveWidgetData<String>('occasions_date', '${gDate.year}-${gDate.month}-${gDate.day}');
 
       await HomeWidget.updateWidget(
         androidName: androidWidgetName,
@@ -77,6 +79,21 @@ class WidgetService {
     } catch (error, stackTrace) {
       logError('WidgetService.updateWidgetData', error, stackTrace);
       // بروزرسانی ویجت اختیاری است؛ خطا نباید کل برنامه را متوقف کند
+    }
+  }
+
+  /// عنوان مناسبت‌های امروز (تعطیلات رسمی، ملی، بین‌المللی، مذهبی و مناسبت‌های
+  /// خصوصی)، با «،» از هم جدا شده. اگر مناسبتی نباشد یا خطایی رخ دهد، متن خالی.
+  static Future<String> _todayOccasionsText() async {
+    try {
+      // در پردازشِ پس‌زمینه، فایل‌های دانلودشده با دکمه‌ی «بروزرسانی تقویم» هنوز
+      // بارگذاری نشده‌اند.
+      await CalendarUpdateService.loadCached();
+      final events = await EventsService().getEventsForJalali(Jalali.now());
+      return events.map((e) => e.title).join('، ');
+    } catch (error, stackTrace) {
+      logError('WidgetService._todayOccasionsText', error, stackTrace);
+      return '';
     }
   }
 

@@ -1,7 +1,6 @@
 import 'package:workmanager/workmanager.dart';
 import 'weather_service.dart';
 import 'location_storage_service.dart';
-import 'reminder_storage_service.dart';
 import 'widget_service.dart';
 import 'wake_alarm_service.dart';
 import '../models/weather_data.dart';
@@ -25,7 +24,6 @@ void callbackDispatcher() {
 
 Future<void> _refreshAllWeatherInBackground() async {
   final storage = LocationStorageService();
-  final reminderStorage = ReminderStorageService();
   final weatherService = WeatherService();
   final locations = await storage.loadLocations();
 
@@ -47,7 +45,7 @@ Future<void> _refreshAllWeatherInBackground() async {
   }
 
   // اگر دریافت تازه ناموفق بود (مثلاً قطعی موقت اینترنت)، از آخرین مقدار
-  // کش‌شده استفاده می‌شود تا حداقل تاریخ/ساعت/یادآوری‌های ویجت به‌روز شوند.
+  // کش‌شده استفاده می‌شود تا حداقل تاریخ/ساعت/مناسبت‌های ویجت به‌روز شوند.
   if (firstWeather == null && locations.isNotEmpty) {
     firstWeather = await storage.getCachedWeather(locations.first.id);
   }
@@ -55,11 +53,9 @@ Future<void> _refreshAllWeatherInBackground() async {
   // این بخش، همان چیزی است که قبلاً فراموش شده بود: بدون این فراخوانی،
   // اطلاعات فقط در حافظه‌ی کش ذخیره می‌شد ولی خودِ ویجتِ روی صفحه‌ی گوشی
   // هرگز بازسازی نمی‌شد و کاربر مجبور بود برنامه را باز کند.
-  final reminders = await reminderStorage.loadReminders();
   await WidgetService.updateWidgetData(
     location: locations.isNotEmpty ? locations.first : null,
     weather: firstWeather,
-    reminders: reminders,
   );
 
   // زنگِ بیدارباش را هم در همین اجرای دوره‌ای دوباره schedule می‌کنیم؛ این

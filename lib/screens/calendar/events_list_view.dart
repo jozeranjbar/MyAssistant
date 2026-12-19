@@ -212,7 +212,29 @@ class _EventsListViewState extends State<_EventsListView> {
     titleController.dispose();
   }
 
+  /// رنگِ مناسبت‌ها در این صفحه: تعطیل صورتی، غیرتعطیل آبی
+  Color _occasionColor(CalendarEvent e) => e.isHoliday ? Colors.pink.shade600 : Colors.blue.shade700;
+
   Future<void> _deleteEvent(CalendarEvent e) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف مناسبت'),
+        content: Text('آیا از حذف این مناسبت مطمئنید؟\n«${e.title}»'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     if (e.isPublic) {
       await widget.eventsService.hidePublicEvent(e.month, e.day, e.title);
     } else if (e.id != null) {
@@ -255,11 +277,10 @@ class _EventsListViewState extends State<_EventsListView> {
                             )
                           : null,
                       child: ListTile(
-                        leading: Icon(e.isPublic ? Icons.public : Icons.star,
-                            color: e.isHoliday ? Colors.red : (e.isPublic ? Colors.grey : Colors.purple)),
+                        leading: Icon(e.isPublic ? Icons.public : Icons.star, color: _occasionColor(e)),
                         title: Text(e.title,
                             style: TextStyle(
-                                color: Colors.red.shade700,
+                                color: _occasionColor(e),
                                 fontSize: _kOccasionFontSize,
                                 fontWeight: FontWeight.bold)),
                         subtitle: Text(
