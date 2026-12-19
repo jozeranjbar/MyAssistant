@@ -24,11 +24,13 @@ class CalendarUpdateResult {
   String get message {
     switch (status) {
       case CalendarUpdateStatus.updated:
-        return 'تقویم بروزرسانی شد (${years.map((y) => toPersianDigits(y.toString())).join('، ')})';
+        return years.isEmpty
+            ? 'مناسبت‌های تقویم بروزرسانی شد'
+            : 'تقویم و مناسبت‌ها بروزرسانی شد (${years.map((y) => toPersianDigits(y.toString())).join('، ')})';
       case CalendarUpdateStatus.alreadyUpToDate:
         return 'تقویم از قبل به‌روز است';
       case CalendarUpdateStatus.noData:
-        return 'هنوز تعطیلات رسمی جدیدی منتشر نشده است؛ چند روز دیگر دوباره امتحان کنید';
+        return 'هنوز داده‌ی جدیدی منتشر نشده است؛ چند روز دیگر دوباره امتحان کنید';
       case CalendarUpdateStatus.network:
         return 'اتصال اینترنت برقرار نیست؛ بعداً دوباره امتحان کنید';
       case CalendarUpdateStatus.server:
@@ -52,7 +54,16 @@ class CalendarUpdateService {
   /// مقدارِ payload اعلانِ «بروزرسانی تقویم»
   static const String payload = 'update_calendar';
 
+  /// فایل مناسبت‌های دیگر (رسمی، ملی، بین‌المللی و مذهبی غیرتعطیل)
+  static const String eventsSourceUrl =
+      'https://raw.githubusercontent.com/jozeranjbar/MyAssistant/main/calendar_update/events.json';
+
   static const String _prefsKey = 'official_holidays_json_v1';
+  static const String _occasionsPrefsKey = 'occasions_json_v1';
+
+  /// متنِ آخرین فایل مناسبت‌های دانلودشده (یا null اگر هنوز دانلود نشده).
+  /// [EventsService] اگر این مقدار باشد، آن را به‌جای فایل داخل برنامه می‌خواند.
+  static String? cachedOccasionsJson;
 
   /// برای نمایش پیام (SnackBar) حتی وقتی از بیرونِ ویجت‌ها صدا زده می‌شود
   static final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -77,6 +88,16 @@ class CalendarUpdateService {
   static Future<void> loadCached() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final occasions = prefs.getString(_occasionsPrefsKey);
+      if (occasions != null) {
+        try {
+          parseOccasions(occasions); // فقط برای اطمینان از سالم بودن
+          cachedOccasionsJson = occasions;
+        } catch (error, stackTrace) {
+          logError('CalendarUpdateService.loadCached(occasions)', error, stackTrace);
+          cachedOccasionsJson = null;
+        }
+      }
       final raw = prefs.getString(_prefsKey);
       if (raw == null) return;
       _byYear = _parse(raw);
@@ -84,6 +105,37 @@ class CalendarUpdateService {
       logError('CalendarUpdateService.loadCached', error, stackTrace);
       _byYear = {};
     }
+  }
+
+  static final RegExp _mmdd = RegExp(r'^\d{2}-\d{2}$');
+  static final RegExp _yyyymmdd = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  /// فرمتِ فایل مناسبت‌ها: فهرستی از آیتم‌ها؛ هر آیتم یک `title` و دقیقاً یک
+  /// نوع تاریخ دارد:
+  ///  - `"date": "MM-DD"` تاریخ ثابتِ شمسی (مناسبت‌های ملی و رسمی)
+  ///  - `"gregorianDate": "YYYY-MM-DD"` تاریخ ثابتِ میلادی (مناسبت‌های بین‌المللی؛
+  ///    فقط ماه و روز مهم است و هر سال تکرار می‌شود). فیلد `date` برای آن‌ها
+  ///    اختیاری است و فقط برای نمایش در فهرست استفاده می‌شود.
+  ///  - `"hijri": "MM-DD"` تاریخ قمری (مناسبت‌های مذهبی)
+  /// آیتم‌های نامعتبر نادیده گرفته می‌شوند. اگر ریشه فهرست نباشد یا هیچ آیتم
+  /// معتبری نباشد، FormatException می‌دهد.
+  static List<Map<String, dynamic>> parseOccasions(String raw) {
+    final decoded = json.decode(raw);
+    if (decoded is! List) throw const FormatException('root');
+    final result = <Map<String, dynamic>>[];
+    for (final e in decoded) {
+      if (e is! Map) continue;
+      final title = e['title'];
+      if (title is! String || title.trim().isEmpty) continue;
+      final date = e['date'], greg = e['gregorianDate'], hijri = e['hijri'];
+      final okDate = date is String && _mmdd.hasMatch(date);
+      final okGreg = greg is String && _yyyymmdd.hasMatch(greg);
+      final okHijri = hijri is String && _mmdd.hasMatch(hijri);
+      if (!okDate && !okGreg && !okHijri) continue;
+      result.add(Map<String, dynamic>.from(e));
+    }
+    if (result.isEmpty) throw const FormatException('empty');
+    return result;
   }
 
   /// فرمت: { "۱۴۰۶": { "lunar": [ {"month": 3, "day": 17, "title": "..."} ] } }
@@ -112,20 +164,56 @@ class CalendarUpdateService {
 
   static Future<CalendarUpdateResult> update() async {
     try {
-      final res = await http.get(Uri.parse(sourceUrl)).timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) return const CalendarUpdateResult(CalendarUpdateStatus.server);
-      final body = utf8.decode(res.bodyBytes);
-      final parsed = _parse(body);
-      if (parsed.isEmpty) return const CalendarUpdateResult(CalendarUpdateStatus.noData);
+      // تعطیلات رسمی و مناسبت‌ها هم‌زمان دانلود می‌شوند
+      final responses = await Future.wait([
+        http.get(Uri.parse(sourceUrl)).timeout(const Duration(seconds: 15)),
+        http.get(Uri.parse(eventsSourceUrl)).timeout(const Duration(seconds: 15)),
+      ]);
+      final holidaysRes = responses[0];
+      final eventsRes = responses[1];
+      if (holidaysRes.statusCode != 200 && eventsRes.statusCode != 200) {
+        return const CalendarUpdateResult(CalendarUpdateStatus.server);
+      }
+
+      // اول هر دو فایل بررسی می‌شوند و بعد ذخیره؛ اگر یکی خراب باشد هیچ‌چیز
+      // عوض نمی‌شود (FormatException → badFormat).
+      Map<int, List<OfficialHoliday>> parsedHolidays = {};
+      if (holidaysRes.statusCode == 200) {
+        parsedHolidays = _parse(utf8.decode(holidaysRes.bodyBytes));
+      }
+      String? occasionsBody;
+      if (eventsRes.statusCode == 200) {
+        occasionsBody = utf8.decode(eventsRes.bodyBytes);
+        parseOccasions(occasionsBody);
+      }
+      if (parsedHolidays.isEmpty && occasionsBody == null) {
+        return const CalendarUpdateResult(CalendarUpdateStatus.noData);
+      }
 
       final prefs = await SharedPreferences.getInstance();
-      final previous = prefs.getString(_prefsKey);
-      final years = parsed.keys.toList()..sort();
-      if (previous != null && _sameData(_parse(previous), parsed)) {
-        return CalendarUpdateResult(CalendarUpdateStatus.alreadyUpToDate, years);
+      final years = parsedHolidays.keys.toList()..sort();
+      var changed = false;
+
+      if (parsedHolidays.isNotEmpty) {
+        final previous = prefs.getString(_prefsKey);
+        if (previous == null || !_sameData(_parse(previous), parsedHolidays)) {
+          await prefs.setString(_prefsKey, utf8.decode(holidaysRes.bodyBytes));
+          _byYear = parsedHolidays;
+          changed = true;
+        }
       }
-      await prefs.setString(_prefsKey, body);
-      _byYear = parsed;
+      if (occasionsBody != null) {
+        // مقایسه بر پایه‌ی محتوا (نه فاصله‌ها و خط‌های خالی)
+        final previous = prefs.getString(_occasionsPrefsKey);
+        final same = previous != null && json.encode(json.decode(previous)) == json.encode(json.decode(occasionsBody));
+        if (!same) {
+          await prefs.setString(_occasionsPrefsKey, occasionsBody);
+          cachedOccasionsJson = occasionsBody;
+          changed = true;
+        }
+      }
+
+      if (!changed) return CalendarUpdateResult(CalendarUpdateStatus.alreadyUpToDate, years);
       revision.value++;
       return CalendarUpdateResult(CalendarUpdateStatus.updated, years);
     } on FormatException {

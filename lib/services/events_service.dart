@@ -3,7 +3,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:hijri/hijri_calendar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shamsi_date/shamsi_date.dart';
-import '../data/religious_occasions.dart';
+import 'calendar_update_service.dart';
 import 'holiday_service.dart';
 import '../utils/app_log.dart';
 
@@ -31,23 +31,43 @@ class CalendarEvent {
   });
 }
 
-/// این سرویس مناسبت‌های «عمومی» (از فایل assets/events.json، تکرارشونده هر
-/// سال بر اساس روز و ماه شمسی) را با مناسبت‌های «خصوصی» که کاربر اضافه کرده
-/// (ذخیره‌شده در SharedPreferences) ترکیب می‌کند. حذف یک مناسبت عمومی به
-/// معنای «پنهان کردن» آن است (چون از فایل ضمیمه حذف واقعی ممکن نیست)، اما
-/// مناسبت‌های خصوصی واقعاً حذف می‌شوند.
+/// این سرویس مناسبت‌های «عمومی» را با مناسبت‌های «خصوصی» که کاربر اضافه کرده
+/// (ذخیره‌شده در SharedPreferences) ترکیب می‌کند.
+///
+/// مناسبت‌های عمومی از فایل events.json می‌آیند: اگر کاربر با دکمه‌ی «بروزرسانی
+/// تقویم» فایل تازه را دانلود کرده باشد همان، وگرنه فایل داخل برنامه
+/// (assets/events.json). هر آیتم یکی از این سه نوع تاریخ را دارد:
+///  - `date` (شمسی، مثل `02-12`): مناسبت‌های ملی و رسمی
+///  - `gregorianDate` (میلادی، مثل `2026-03-08`): مناسبت‌های بین‌المللی
+///  - `hijri` (قمری، مثل `08-03`): مناسبت‌های مذهبی
+/// حذف یک مناسبت عمومی به معنای «پنهان کردن» آن است (چون از فایل واقعاً حذف
+/// نمی‌شود)، اما مناسبت‌های خصوصی واقعاً حذف می‌شوند.
 class EventsService {
   static List<Map<String, dynamic>>? _publicEventsCache;
+  static int _loadedRevision = -1;
 
   static const _privateEventsKey = 'private_events_v2';
   static const _hiddenPublicKey = 'hidden_public_events_v1';
 
   Future<void> _ensureLoaded() async {
-    if (_publicEventsCache != null) return;
+    final revision = CalendarUpdateService.revision.value;
+    if (_publicEventsCache != null && _loadedRevision == revision) return;
+    _loadedRevision = revision;
+
+    // ۱) فایل دانلودشده با دکمه‌ی «بروزرسانی تقویم»
+    final downloaded = CalendarUpdateService.cachedOccasionsJson;
+    if (downloaded != null) {
+      try {
+        _publicEventsCache = CalendarUpdateService.parseOccasions(downloaded);
+        return;
+      } catch (error, stackTrace) {
+        logError('EventsService._ensureLoaded(downloaded)', error, stackTrace);
+      }
+    }
+    // ۲) فایل داخل برنامه
     try {
       final raw = await rootBundle.loadString('assets/events.json');
-      final data = jsonDecode(raw) as List;
-      _publicEventsCache = data.cast<Map<String, dynamic>>();
+      _publicEventsCache = CalendarUpdateService.parseOccasions(raw);
     } catch (error, stackTrace) {
       logError('EventsService._ensureLoaded', error, stackTrace);
       _publicEventsCache = [];
@@ -62,10 +82,31 @@ class EventsService {
     return raw?.toSet() ?? {};
   }
 
-  /// آیا یکی از مناسبت‌های ثابتِ فایل events.json در همین روز، عنوانِ [title] را
-  /// (کامل یا به‌عنوانِ بخشی از عنوانش) دارد؟ برای جلوگیری از تکرار «نوروز».
-  bool _coveredByPublic(String key, String title) {
-    return (_publicEventsCache ?? []).any((e) => e['date'] == key && (e['title'] as String).contains(title));
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  /// آیا مناسبتِ [e] (از نوع شمسی یا میلادی) در همین روز است؟
+  /// مناسبت‌های قمری جدا (در [_yearSpecificEventsFor]) بررسی می‌شوند.
+  bool _matchesFixed(Map<String, dynamic> e, String shamsiKey, String gregorianKey) {
+    if (e['hijri'] is String) return false;
+    final g = e['gregorianDate'];
+    if (g is String && g.length >= 10) return g.substring(5) == gregorianKey;
+    return e['date'] == shamsiKey;
+  }
+
+  /// آیا کاربر این مناسبت را «حذف» (پنهان) کرده است؟ هم با تاریخِ شمسیِ همین
+  /// روز و هم با تاریخِ ثبت‌شده در فایل مقایسه می‌شود.
+  bool _isHidden(Map<String, dynamic> e, String shamsiKey, Set<String> hidden) {
+    final title = e['title'] as String;
+    if (hidden.contains(_publicKey(shamsiKey, title))) return true;
+    final date = e['date'];
+    return date is String && hidden.contains(_publicKey(date, title));
+  }
+
+  /// آیا یکی از مناسبت‌های ثابتِ فایل در همین روز، عنوانِ [title] را (کامل یا
+  /// به‌عنوانِ بخشی از عنوانش) دارد؟ برای جلوگیری از تکرار «نوروز».
+  bool _coveredByPublic(String shamsiKey, String gregorianKey, String title) {
+    return (_publicEventsCache ?? [])
+        .any((e) => _matchesFixed(e, shamsiKey, gregorianKey) && (e['title'] as String).contains(title));
   }
 
   /// مناسبت‌های «مخصوصِ یک روزِ مشخص از یک سال»: تعطیلات رسمی (دولتی و
@@ -73,15 +114,16 @@ class EventsService {
   /// [hidden] فهرست مناسبت‌های پنهان‌شده است (تعطیلات رسمی هیچ‌وقت پنهان
   /// نمی‌شوند).
   List<CalendarEvent> _yearSpecificEventsFor(Jalali date, Set<String> hidden) {
-    final mm = date.month.toString().padLeft(2, '0');
-    final dd = date.day.toString().padLeft(2, '0');
-    final key = '$mm-$dd';
+    final key = '${_two(date.month)}-${_two(date.day)}';
+    final g = date.toGregorian();
+    final gKey = '${_two(g.month)}-${_two(g.day)}';
     final hijri = HijriCalendar.fromDate(date.toDateTime());
+    final hKey = '${_two(hijri.hMonth)}-${_two(hijri.hDay)}';
     final result = <CalendarEvent>[];
 
     final info = checkHoliday(date, hijri, includeFriday: false);
     for (final title in info.titles) {
-      if (_coveredByPublic(key, title)) continue;
+      if (_coveredByPublic(key, gKey, title)) continue;
       result.add(CalendarEvent(
         title: title,
         isPublic: true,
@@ -92,11 +134,12 @@ class EventsService {
       ));
     }
 
-    for (final o in religiousOccasions) {
-      if (o.hMonth != hijri.hMonth || o.hDay != hijri.hDay) continue;
-      if (hidden.contains(_publicKey(key, o.title))) continue;
+    for (final e in _publicEventsCache ?? const <Map<String, dynamic>>[]) {
+      if (e['hijri'] != hKey) continue;
+      if (_isHidden(e, key, hidden)) continue;
       result.add(CalendarEvent(
-        title: o.title,
+        title: e['title'] as String,
+        description: (e['description'] as String?) ?? '',
         isPublic: true,
         month: date.month,
         day: date.day,
@@ -107,16 +150,17 @@ class EventsService {
   }
 
   /// مناسبت‌های یک روز مشخص شمسی (برای کارت «امروز» در صفحه اصلی و پاپ‌آپ روز):
-  /// تعطیلات رسمی، مناسبت‌های ثابتِ شمسی، مناسبت‌های مذهبی و مناسبت‌های خصوصی.
+  /// تعطیلات رسمی، مناسبت‌های ملی و بین‌المللی، مناسبت‌های مذهبی و مناسبت‌های
+  /// خصوصی.
   Future<List<CalendarEvent>> getEventsForJalali(Jalali date) async {
     await _ensureLoaded();
-    final mm = date.month.toString().padLeft(2, '0');
-    final dd = date.day.toString().padLeft(2, '0');
-    final key = '$mm-$dd';
+    final key = '${_two(date.month)}-${_two(date.day)}';
+    final g = date.toGregorian();
+    final gKey = '${_two(g.month)}-${_two(g.day)}';
     final hidden = await _getHiddenKeys();
 
     final publicEvents = (_publicEventsCache ?? [])
-        .where((e) => e['date'] == key && !hidden.contains(_publicKey(key, e['title'] as String)))
+        .where((e) => _matchesFixed(e, key, gKey) && !_isHidden(e, key, hidden))
         .map((e) => CalendarEvent(
               title: e['title'] as String,
               description: (e['description'] as String?) ?? '',
@@ -139,6 +183,28 @@ class EventsService {
     return [...holidayEvents, ...publicEvents, ...otherYearEvents, ...todayPrivate];
   }
 
+  /// ماه و روزِ شمسیِ نمایشیِ یک مناسبتِ ثابت (برای فهرست مناسبت‌ها): از `date`،
+  /// و اگر نبود از تبدیلِ `gregorianDate` (به سالِ جاری). null یعنی تاریخِ شمسی
+  /// ندارد (مثلاً مناسبت‌های قمری).
+  List<int>? _displayMonthDay(Map<String, dynamic> e) {
+    final date = e['date'];
+    if (date is String && date.length == 5) {
+      return [int.parse(date.substring(0, 2)), int.parse(date.substring(3, 5))];
+    }
+    final g = e['gregorianDate'];
+    if (g is String && g.length >= 10) {
+      try {
+        final year = Jalali.now().toGregorian().year;
+        final j = Gregorian(year, int.parse(g.substring(5, 7)), int.parse(g.substring(8, 10))).toJalali();
+        return [j.month, j.day];
+      } catch (error, stackTrace) {
+        // مثلاً ۲۹ فوریه در سالِ غیرکبیسه
+        logError('EventsService._displayMonthDay', error, stackTrace);
+      }
+    }
+    return null;
+  }
+
   /// همه مناسبت‌های عمومی (پنهان‌نشده) به‌همراه همه مناسبت‌های خصوصی، برای
   /// نمایش در صفحه «مناسبت‌ها». علاوه بر مناسبت‌های ثابتِ هر سال، تعطیلات
   /// رسمی و مناسبت‌های مذهبیِ «امسال» و «سال آینده» هم (با ذکر سال) آمده‌اند.
@@ -146,18 +212,21 @@ class EventsService {
     await _ensureLoaded();
     final hidden = await _getHiddenKeys();
 
-    final publicEvents = (_publicEventsCache ?? [])
-        .where((e) => !hidden.contains(_publicKey(e['date'] as String, e['title'] as String)))
-        .map((e) {
-      final parts = (e['date'] as String).split('-');
-      return CalendarEvent(
+    final publicEvents = <CalendarEvent>[];
+    for (final e in _publicEventsCache ?? const <Map<String, dynamic>>[]) {
+      if (e['hijri'] is String) continue; // مناسبت‌های قمری سال‌به‌سال محاسبه می‌شوند
+      final md = _displayMonthDay(e);
+      if (md == null) continue;
+      final key = '${_two(md[0])}-${_two(md[1])}';
+      if (_isHidden(e, key, hidden)) continue;
+      publicEvents.add(CalendarEvent(
         title: e['title'] as String,
         description: (e['description'] as String?) ?? '',
         isPublic: true,
-        month: int.parse(parts[0]),
-        day: int.parse(parts[1]),
-      );
-    }).toList();
+        month: md[0],
+        day: md[1],
+      ));
+    }
 
     final thisYear = Jalali.now().year;
     final yearEvents = <CalendarEvent>[];
