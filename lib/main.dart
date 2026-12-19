@@ -64,8 +64,9 @@ Future<void> main() async {
 
   String? launchPayload;
   try {
-    // اعلان‌های اول و پانزدهمِ اسفند برای بروزرسانیِ تقویم
-    await NotificationService().scheduleCalendarUpdateReminders();
+    // اعلان‌های قدیمیِ بروزرسانیِ تقویم (اول و پانزدهمِ اسفند) لغو شوند؛ حالا
+    // بروزرسانی از صفحه‌ی «درباره برنامه» انجام می‌شود.
+    await NotificationService().cancelCalendarUpdateReminders();
     launchPayload = await NotificationService().launchPayload();
   } catch (e) {
     debugPrint('خطا در اعلان‌های بروزرسانی تقویم: $e');

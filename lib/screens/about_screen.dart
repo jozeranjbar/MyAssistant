@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/calendar_update_service.dart';
 
 /// صفحه‌ی «درباره برنامه» با دو تب: «اطلاعات برنامه» و «آموزش برنامه».
 class AboutScreen extends StatefulWidget {
@@ -12,6 +13,19 @@ class AboutScreen extends StatefulWidget {
 
 class _AboutScreenState extends State<AboutScreen> {
   bool _showInfo = true; // true: اطلاعات برنامه ، false: آموزش برنامه
+  bool _updatingCalendar = false;
+
+  /// دانلودِ آخرین تعطیلاتِ رسمیِ تقویم از گیت‌هاب؛ نتیجه با SnackBar نشان
+  /// داده می‌شود. تا پایانِ کار، دکمه غیرفعال است تا دو بار پشت‌سرهم اجرا نشود.
+  Future<void> _updateCalendar() async {
+    if (_updatingCalendar) return;
+    setState(() => _updatingCalendar = true);
+    try {
+      await CalendarUpdateService.updateWithFeedback();
+    } finally {
+      if (mounted) setState(() => _updatingCalendar = false);
+    }
+  }
 
   // این دو Recognizer باید یک‌بار ساخته و در dispose() آزاد شوند، نه هر بار
   // که build() اجرا می‌شود (مثلاً با هر بار سوییچ بین تب‌ها)؛ در غیر این
@@ -223,6 +237,47 @@ class _AboutScreenState extends State<AboutScreen> {
                                 ],
                               ),
                             )),
+                        if (_showInfo)
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(color: Colors.white.withOpacity(0.15), width: 1),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text('🔄 بروزرسانی تقویم', style: _featureTitleStyle),
+                                const SizedBox(height: 3),
+                                const Text(
+                                  'برای دریافت آخرین تاریخ تعطیلات رسمی (قمری و مذهبی)، گوشی را به اینترنت وصل کنید و دکمه زیر را بزنید.',
+                                  style: _featureBodyStyle,
+                                ),
+                                const SizedBox(height: 10),
+                                Material(
+                                  color: _updatingCalendar ? Colors.white.withOpacity(0.2) : _yellow,
+                                  borderRadius: BorderRadius.circular(22),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(22),
+                                    onTap: _updatingCalendar ? null : _updateCalendar,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 11),
+                                      child: Text(
+                                        _updatingCalendar ? 'در حال بروزرسانی...' : 'بروزرسانی تقویم',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: _cardBg,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         if (_showInfo)
                           Container(
                             margin: const EdgeInsets.only(top: 5),
