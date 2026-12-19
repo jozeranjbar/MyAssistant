@@ -56,7 +56,7 @@ class WidgetService {
       final hijri = HijriCalendar.fromDate(gDate);
       final dateHijri = '${hijri.hDay} ${hijriMonthNamesFa[hijri.hMonth - 1]}';
 
-      final occasionsText = await _todayOccasionsText();
+      final occasions = await _todayOccasions();
 
       final hour = gDate.hour;
       final isDay = hour >= 6 && hour < 18;
@@ -69,7 +69,9 @@ class WidgetService {
       // مناسبت‌های امروز، همراه با تاریخِ میلادیِ همان روز؛ ویجت فقط وقتی آن‌ها را
       // نشان می‌دهد که تاریخ‌شان با «امروزِ» خودش یکی باشد (تا بعد از نیمه‌شب،
       // مناسبت‌های دیروز نمایش داده نشوند).
-      await HomeWidget.saveWidgetData<String>('occasions_text', occasionsText);
+      // تعطیل‌ها (قرمز) و مناسبت‌های غیرتعطیل (آبی) جدا ذخیره می‌شوند.
+      await HomeWidget.saveWidgetData<String>('occasions_holiday_text', occasions.holidays);
+      await HomeWidget.saveWidgetData<String>('occasions_other_text', occasions.others);
       await HomeWidget.saveWidgetData<String>('occasions_date', '${gDate.year}-${gDate.month}-${gDate.day}');
 
       await HomeWidget.updateWidget(
@@ -82,18 +84,22 @@ class WidgetService {
     }
   }
 
-  /// عنوان مناسبت‌های امروز (تعطیلات رسمی، ملی، بین‌المللی، مذهبی و مناسبت‌های
-  /// خصوصی)، با «،» از هم جدا شده. اگر مناسبتی نباشد یا خطایی رخ دهد، متن خالی.
-  static Future<String> _todayOccasionsText() async {
+  /// عنوان مناسبت‌های امروز، با «،» از هم جدا شده: [holidays] تعطیلات رسمی و
+  /// [others] بقیه (ملی، بین‌المللی، مذهبی و مناسبت‌های خصوصی). اگر مناسبتی
+  /// نباشد یا خطایی رخ دهد، متن‌ها خالی‌اند.
+  static Future<({String holidays, String others})> _todayOccasions() async {
     try {
       // در پردازشِ پس‌زمینه، فایل‌های دانلودشده با دکمه‌ی «بروزرسانی تقویم» هنوز
       // بارگذاری نشده‌اند.
       await CalendarUpdateService.loadCached();
       final events = await EventsService().getEventsForJalali(Jalali.now());
-      return events.map((e) => e.title).join('، ');
+      return (
+        holidays: events.where((e) => e.isHoliday).map((e) => e.title).join('، '),
+        others: events.where((e) => !e.isHoliday).map((e) => e.title).join('، '),
+      );
     } catch (error, stackTrace) {
-      logError('WidgetService._todayOccasionsText', error, stackTrace);
-      return '';
+      logError('WidgetService._todayOccasions', error, stackTrace);
+      return (holidays: '', others: '');
     }
   }
 

@@ -25,6 +25,7 @@ const List<SolarHoliday> solarHolidays = [
   SolarHoliday(1, 2, 'نوروز'),
   SolarHoliday(1, 3, 'نوروز'),
   SolarHoliday(1, 4, 'نوروز'),
+  SolarHoliday(1, 5, 'نوروز'),
   SolarHoliday(1, 12, 'روز جمهوری اسلامی ایران'),
   SolarHoliday(1, 13, 'سیزده‌بدر'),
   SolarHoliday(3, 14, 'رحلت امام خمینی (ره)'),

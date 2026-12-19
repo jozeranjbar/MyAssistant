@@ -147,23 +147,24 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
 
     /**
      * ساخت کاملِ RemoteViews، دقیقاً به همین ترتیب:
-     * ساعت (زرد طلایی، فونت ۳۰) ← شهر+دما+وضعیت‌آسمان (آبی غلیظ، بدون نقطه‌ی
+     * ساعت (سفید، فونت ۳۰) ← شهر+دما+وضعیت‌آسمان (آبی غلیظ، بدون نقطه‌ی
      * داخلی) ← •(سفید) ← هفته (سبز غلیظ) ← روز/ماه شمسی ← روز/ماه قمری ←
      * روز/ماه میلادی (این سه‌تای آخر بدون نقطه، فقط با فاصله) ← •(سفید) ←
-     * مناسبت‌های امروز (قرمز تیره). مناسبت‌ها آخرِ متن‌اند؛ اگر جا نشود،
+     * مناسبت‌های امروز (تعطیل‌ها قرمز، بقیه آبی). مناسبت‌ها آخرِ متن‌اند؛ اگر جا نشود،
      * ادامه‌شان با «…» بریده می‌شود.
      */
     private fun buildViews(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int): RemoteViews {
         val widgetData = HomeWidgetPlugin.getData(context)
         val views = RemoteViews(context.packageName, R.layout.weather_clock_widget)
 
-        val goldColor = 0xFFFFD700.toInt() // زرد طلایی (ساعت)
+        val clockColor = 0xFFFFFFFF.toInt() // سفید (ساعت)
         val darkBlueColor = 0xFF0D47A1.toInt() // آبی غلیظ (شهر/دما/وضعیت آسمان)
-        val occasionColor = 0xFF8B0000.toInt() // قرمز تیره (مناسبت‌های امروز)
+        val holidayColor = 0xFFA31515.toInt() // قرمز تیره (مناسبت‌های تعطیل)
+        val otherOccasionColor = 0xFF0D47A1.toInt() // آبی غلیظ (مناسبت‌های غیرتعطیل)
         val darkGreenColor = 0xFF1B5E20.toInt() // سبز غلیظ (روز هفته)
         val dateColor = 0xFF000000.toInt() // سیاه (تاریخ‌های شمسی/قمری/میلادی)
 
-        val clock = FlowItem(currentTimeText(), goldColor, 30f / BASE_TEXT_SIZE_SP, ItemStyle.CLOCK)
+        val clock = FlowItem(currentTimeText(), clockColor, 30f / BASE_TEXT_SIZE_SP, ItemStyle.CLOCK)
         val city = FlowItem(widgetData.getString("city_name", "—") ?: "—", darkBlueColor, 1.0f, ItemStyle.BOLD)
         val temp = FlowItem(widgetData.getString("temperature", "--") ?: "--", darkBlueColor, 1.3f, ItemStyle.BOLD)
         val emoji = FlowItem(widgetData.getString("weather_emoji", "🌤️") ?: "🌤️", darkBlueColor, 1.4f, ItemStyle.REGULAR)
@@ -191,8 +192,9 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
         // مناسبت‌های امروز را فقط وقتی نشان بده که برای همین «امروز» ذخیره شده باشند
         // (بعد از نیمه‌شب تا بروزرسانیِ بعدی، مناسبت‌های دیروز نمایش داده نمی‌شوند).
         val occasionsDate = widgetData.getString("occasions_date", "") ?: ""
-        val occasionsText = widgetData.getString("occasions_text", "") ?: ""
-        val showOccasions = occasionsText.isNotEmpty() && occasionsDate == "$gy-$gm-$gd"
+        val holidayText = widgetData.getString("occasions_holiday_text", "") ?: ""
+        val otherText = widgetData.getString("occasions_other_text", "") ?: ""
+        val isToday = occasionsDate == "$gy-$gm-$gd"
 
         val dot = "  •  "
         val builder = SpannableStringBuilder()
@@ -204,8 +206,12 @@ class WeatherClockWidgetProvider : AppWidgetProvider() {
         appendItem(builder, dateShamsi, " ")
         appendItem(builder, dateHijri, " ")
         appendItem(builder, dateGregorian, " ")
-        if (showOccasions) {
-            appendItem(builder, FlowItem(occasionsText, occasionColor, 0.9f, ItemStyle.BOLD), dot)
+        // اول مناسبت‌های تعطیل (قرمز)، بعد غیرتعطیل (آبی)
+        if (isToday && holidayText.isNotEmpty()) {
+            appendItem(builder, FlowItem(holidayText, holidayColor, 0.9f, ItemStyle.BOLD), dot)
+        }
+        if (isToday && otherText.isNotEmpty()) {
+            appendItem(builder, FlowItem(otherText, otherOccasionColor, 0.9f, ItemStyle.BOLD), if (holidayText.isNotEmpty()) "،  " else dot)
         }
 
         views.setTextViewText(R.id.widget_content, builder)

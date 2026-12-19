@@ -102,11 +102,27 @@ class EventsService {
     return date is String && hidden.contains(_publicKey(date, title));
   }
 
-  /// آیا یکی از مناسبت‌های ثابتِ فایل در همین روز، عنوانِ [title] را (کامل یا
-  /// به‌عنوانِ بخشی از عنوانش) دارد؟ برای جلوگیری از تکرار «نوروز».
+  /// عنوان تعطیلات رسمیِ یک روز (بدون «جمعه»).
+  List<String> _holidayTitlesOf(Jalali date) {
+    final hijri = HijriCalendar.fromDate(date.toDateTime());
+    return checkHoliday(date, hijri, includeFriday: false).titles;
+  }
+
+  /// آیا مناسبتِ [title] خودش همان تعطیلیِ رسمی است؟ مثلاً «نوروز» و «نوروز،
+  /// آغاز سال نو» در ۱ تا ۵ فروردین، ولی نه «روز جهانی نوروز».
+  bool _isHolidayTitle(String title, List<String> holidayTitles) {
+    for (final h in holidayTitles) {
+      if (title == h) return true;
+      if (title.startsWith(h) && ' ،/-:('.contains(title[h.length])) return true;
+    }
+    return false;
+  }
+
+  /// آیا یکی از مناسبت‌های ثابتِ فایل در همین روز، خودش همان تعطیلیِ [title] است
+  /// (مثل «نوروز» یا «نوروز، آغاز سال نو»)؟ برای جلوگیری از تکرار.
   bool _coveredByPublic(String shamsiKey, String gregorianKey, String title) {
     return (_publicEventsCache ?? [])
-        .any((e) => _matchesFixed(e, shamsiKey, gregorianKey) && (e['title'] as String).contains(title));
+        .any((e) => _matchesFixed(e, shamsiKey, gregorianKey) && _isHolidayTitle(e['title'] as String, [title]));
   }
 
   /// مناسبت‌های «مخصوصِ یک روزِ مشخص از یک سال»: تعطیلات رسمی (دولتی و
@@ -159,19 +175,25 @@ class EventsService {
     final gKey = '${_two(g.month)}-${_two(g.day)}';
     final hidden = await _getHiddenKeys();
 
+    final holidayTitles = _holidayTitlesOf(date);
     final publicEvents = (_publicEventsCache ?? [])
         .where((e) => _matchesFixed(e, key, gKey) && !_isHidden(e, key, hidden))
         .map((e) => CalendarEvent(
               title: e['title'] as String,
               description: (e['description'] as String?) ?? '',
               isPublic: true,
+              // مناسبتی که همان تعطیلیِ رسمیِ این روز است (مثل نوروز) تعطیل حساب می‌شود
+              isHoliday: _isHolidayTitle(e['title'] as String, holidayTitles),
               month: date.month,
               day: date.day,
             ))
         .toList();
 
     final yearEvents = _yearSpecificEventsFor(date, hidden);
-    final holidayEvents = yearEvents.where((e) => e.isHoliday).toList();
+    final holidayEvents = [
+      ...yearEvents.where((e) => e.isHoliday),
+      ...publicEvents.where((e) => e.isHoliday),
+    ];
     final otherYearEvents = yearEvents.where((e) => !e.isHoliday).toList();
 
     final privateEvents = await _getAllPrivateEvents();
@@ -180,7 +202,7 @@ class EventsService {
         .toList();
 
     // تعطیلات رسمی اول می‌آیند، بعد بقیه‌ی مناسبت‌ها
-    return [...holidayEvents, ...publicEvents, ...otherYearEvents, ...todayPrivate];
+    return [...holidayEvents, ...publicEvents.where((e) => !e.isHoliday), ...otherYearEvents, ...todayPrivate];
   }
 
   /// ماه و روزِ شمسیِ نمایشیِ یک مناسبتِ ثابت (برای فهرست مناسبت‌ها): از `date`،
@@ -207,11 +229,12 @@ class EventsService {
 
   /// همه مناسبت‌های عمومی (پنهان‌نشده) به‌همراه همه مناسبت‌های خصوصی، برای
   /// نمایش در صفحه «مناسبت‌ها». علاوه بر مناسبت‌های ثابتِ هر سال، تعطیلات
-  /// رسمی و مناسبت‌های مذهبیِ «امسال» و «سال آینده» هم (با ذکر سال) آمده‌اند.
+  /// رسمی و مناسبت‌های مذهبیِ «امسال» هم (با ذکر سال) آمده‌اند.
   Future<List<CalendarEvent>> getAllEvents() async {
     await _ensureLoaded();
     final hidden = await _getHiddenKeys();
 
+    final thisYear = Jalali.now().year;
     final publicEvents = <CalendarEvent>[];
     for (final e in _publicEventsCache ?? const <Map<String, dynamic>>[]) {
       if (e['hijri'] is String) continue; // مناسبت‌های قمری سال‌به‌سال محاسبه می‌شوند
@@ -219,23 +242,29 @@ class EventsService {
       if (md == null) continue;
       final key = '${_two(md[0])}-${_two(md[1])}';
       if (_isHidden(e, key, hidden)) continue;
+      // آیا در سالِ جاری این مناسبت همان تعطیلیِ رسمیِ آن روز است؟ (مثل نوروز)
+      var isHoliday = false;
+      try {
+        isHoliday = _isHolidayTitle(e['title'] as String, _holidayTitlesOf(Jalali(thisYear, md[0], md[1])));
+      } catch (error, stackTrace) {
+        // مثلاً ۳۰ اسفند در سالِ غیرکبیسه
+        logError('EventsService.getAllEvents', error, stackTrace);
+      }
       publicEvents.add(CalendarEvent(
         title: e['title'] as String,
         description: (e['description'] as String?) ?? '',
         isPublic: true,
+        isHoliday: isHoliday,
         month: md[0],
         day: md[1],
       ));
     }
 
-    final thisYear = Jalali.now().year;
     final yearEvents = <CalendarEvent>[];
-    for (final year in [thisYear, thisYear + 1]) {
-      for (var month = 1; month <= 12; month++) {
-        final length = Jalali(year, month, 1).monthLength;
-        for (var day = 1; day <= length; day++) {
-          yearEvents.addAll(_yearSpecificEventsFor(Jalali(year, month, day), hidden));
-        }
+    for (var month = 1; month <= 12; month++) {
+      final length = Jalali(thisYear, month, 1).monthLength;
+      for (var day = 1; day <= length; day++) {
+        yearEvents.addAll(_yearSpecificEventsFor(Jalali(thisYear, month, day), hidden));
       }
     }
 

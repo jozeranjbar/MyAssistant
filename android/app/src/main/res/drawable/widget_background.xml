@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- کارت شیشه‌ای بنفش با گرادیان مورب + یک لایه‌ی درخشش بالا، شبیه عکس نمونه -->
+<!-- کارت شیشه‌ای بنفشِ کم‌رنگ با گرادیان مورب + یک لایه‌ی درخشش بالا، شبیه عکس نمونه -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item>
@@ -8,9 +8,9 @@
             <gradient
                 android:type="linear"
                 android:angle="135"
-                android:startColor="#CEB9F2"
-                android:centerColor="#A98EE8"
-                android:endColor="#8F6FE0" />
+                android:startColor="#E4DAF8"
+                android:centerColor="#CDBBF2"
+                android:endColor="#B59CEB" />
         </shape>
     </item>
 
