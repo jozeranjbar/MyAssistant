@@ -190,7 +190,8 @@ class _TodayCalendarCard extends StatelessWidget {
                       child: Text(
                         e.isPublic ? e.title : '★ ${e.title}',
                         style: TextStyle(
-                          color: Colors.red.shade700,
+                          // تعطیل: قرمز، غیرتعطیل: سبز
+                          color: e.isHoliday ? Colors.red.shade700 : Colors.green.shade700,
                           fontSize: 17,
                           fontWeight: FontWeight.bold,
                         ),

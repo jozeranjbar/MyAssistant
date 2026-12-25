@@ -14,6 +14,7 @@ class _EventsListViewState extends State<_EventsListView> {
   final _scrollController = ScrollController();
   final Map<String, GlobalKey> _itemKeys = {};
   String? _lastAddedKey;
+  bool _didAutoScroll = false;
 
   @override
   void initState() {
@@ -41,6 +42,22 @@ class _EventsListViewState extends State<_EventsListView> {
       }
     });
 
+    // بار اولی که صفحه باز می‌شود، لیست روی اولین مناسبتِ «ماه جاری» اسکرول می‌شود
+    if (!_didAutoScroll && _lastAddedKey == null) {
+      _didAutoScroll = true;
+      final month = Jalali.now().month;
+      final index = _events.indexWhere((e) => e.month == month);
+      if (index != -1) {
+        final targetKey = _eventKey(_events[index]);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final itemContext = _itemKeys[targetKey]?.currentContext;
+          if (itemContext != null) {
+            Scrollable.ensureVisible(itemContext, duration: const Duration(milliseconds: 400), curve: Curves.easeInOut);
+          }
+        });
+      }
+    }
+
     // بعد از رندر شدن لیست، به مناسبتی که تازه اضافه شده اسکرول می‌کنیم
     if (_lastAddedKey != null) {
       final targetKey = _lastAddedKey;
@@ -60,7 +77,7 @@ class _EventsListViewState extends State<_EventsListView> {
   }
 
   Future<void> _addEvent() async {
-    final jPicked = await showJalaliDatePicker(context);
+    final jPicked = await showJalaliDatePicker(context, allowGregorian: true);
     if (jPicked == null || !mounted) return;
 
     final titleController = TextEditingController();
@@ -255,6 +272,9 @@ class _EventsListViewState extends State<_EventsListView> {
               ? const Center(child: Text('هیچ مناسبتی ثبت نشده است.'))
               : ListView.builder(
                   controller: _scrollController,
+                  // همه‌ی ردیف‌ها از قبل ساخته شوند (تعدادشان محدود است) تا اسکرول به
+                  // یک مناسبتِ دور، مثلاً ماه جاری، دقیق کار کند.
+                  cacheExtent: 100000,
                   padding: const EdgeInsets.only(bottom: 80),
                   itemCount: _events.length,
                   itemBuilder: (context, index) {

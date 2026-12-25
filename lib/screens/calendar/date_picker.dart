@@ -1,15 +1,43 @@
 part of '../calendar_screen.dart';
 
+/// نام ماه‌های میلادی به فارسی (برای انتخاب‌گر تاریخ میلادی)
+const List<String> _gregorianMonthNamesFa = [
+  'ژانویه',
+  'فوریه',
+  'مارس',
+  'آوریل',
+  'مه',
+  'ژوئن',
+  'ژوئیه',
+  'اوت',
+  'سپتامبر',
+  'اکتبر',
+  'نوامبر',
+  'دسامبر',
+];
+
 /// انتخاب‌گر تاریخ شمسی ساده (سه فهرست کشویی روز/ماه/سال) به‌جای تقویم
 /// میلادی پیش‌فرض فلاتر.
 ///
 /// اگر [typableYear] true باشد، «سال» علاوه بر فهرست کشویی، با کیبورد هم
 /// قابل تایپ است (برای واردکردن سال‌های دور از سال جاری).
-Future<Jalali?> showJalaliDatePicker(BuildContext context, {Jalali? initial, bool typableYear = false}) {
+///
+/// اگر [allowGregorian] true باشد، بالای فهرست‌ها دو گزینه‌ی «شمسی» و «میلادی»
+/// نشان داده می‌شود؛ در حالت میلادی، روز/ماه/سال میلادی انتخاب می‌شود و نتیجه
+/// به تاریخ شمسی تبدیل و برگردانده می‌شود.
+Future<Jalali?> showJalaliDatePicker(BuildContext context,
+    {Jalali? initial, bool typableYear = false, bool allowGregorian = false}) {
   final now = initial ?? Jalali.now();
   int selectedYear = now.year;
   int selectedMonth = now.month;
   int selectedDay = now.day;
+  // حالت میلادی (فقط وقتی allowGregorian فعال باشد)
+  bool useGregorian = false;
+  int gYear = 0;
+  int gMonth = 1;
+  int gDay = 1;
+  // بازه‌ی سال‌های میلادیِ قابل انتخاب، هم‌ردیفِ سال‌های شمسیِ فهرست
+  final gYearStart = Jalali(now.year - 1, 1, 1).toGregorian().year;
 
   return showDialog<Jalali>(
     context: context,
@@ -18,6 +46,30 @@ Future<Jalali?> showJalaliDatePicker(BuildContext context, {Jalali? initial, boo
         builder: (context, setModalState) {
           final daysInMonth = Jalali(selectedYear, selectedMonth, 1).monthLength;
           if (selectedDay > daysInMonth) selectedDay = daysInMonth;
+          final gDaysInMonth = useGregorian ? DateTime(gYear, gMonth + 1, 0).day : 31;
+          if (gDay > gDaysInMonth) gDay = gDaysInMonth;
+
+          // سال‌های فهرست همیشه شاملِ سالِ انتخاب‌شده هستند (بعد از تبدیلِ شمسی ↔ میلادی)
+          final jYears = {...List.generate(8, (i) => now.year - 1 + i), selectedYear}.toList()..sort();
+          final gYears = {...List.generate(9, (i) => gYearStart + i), if (useGregorian) gYear}.toList()..sort();
+
+          void switchCalendar(bool toGregorian) {
+            if (toGregorian == useGregorian) return;
+            setModalState(() {
+              if (toGregorian) {
+                final g = Jalali(selectedYear, selectedMonth, selectedDay).toGregorian();
+                gYear = g.year;
+                gMonth = g.month;
+                gDay = g.day;
+              } else {
+                final j = Gregorian(gYear, gMonth, gDay).toJalali();
+                selectedYear = j.year;
+                selectedMonth = j.month;
+                selectedDay = j.day;
+              }
+              useGregorian = toGregorian;
+            });
+          }
 
           return Dialog(
             insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -60,7 +112,90 @@ Future<Jalali?> showJalaliDatePicker(BuildContext context, {Jalali? initial, boo
                           style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
                     ),
                   ),
+                  if (allowGregorian) ...[
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('شمسی', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          selected: !useGregorian,
+                          onSelected: (_) => switchCalendar(false),
+                        ),
+                        const SizedBox(width: 10),
+                        ChoiceChip(
+                          label: const Text('میلادی', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          selected: useGregorian,
+                          onSelected: (_) => switchCalendar(true),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 24),
+                  if (useGregorian)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text('روز', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.deepPurple.shade700, fontSize: 15)),
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<int>(
+                                isExpanded: true,
+                                decoration: whitePillDecoration(),
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.deepPurple, height: 1.4),
+                                value: gDay,
+                                items: List.generate(gDaysInMonth, (i) => i + 1)
+                                    .map((d) => DropdownMenuItem(value: d, child: Text(toPersianDigits(d.toString()))))
+                                    .toList(),
+                                onChanged: (v) => setModalState(() => gDay = v!),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: Column(
+                            children: [
+                              Text('ماه', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.pink.shade700, fontSize: 15)),
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<int>(
+                                isExpanded: true,
+                                decoration: whitePillDecoration(),
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.pink, height: 1.4),
+                                value: gMonth,
+                                items: List.generate(12, (i) => i + 1)
+                                    .map((m) => DropdownMenuItem(value: m, child: Text(_gregorianMonthNamesFa[m - 1])))
+                                    .toList(),
+                                onChanged: (v) => setModalState(() => gMonth = v!),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text('سال', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange.shade800, fontSize: 15)),
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<int>(
+                                isExpanded: true,
+                                decoration: whitePillDecoration(),
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange.shade800, height: 1.4),
+                                value: gYear,
+                                items: gYears
+                                    .map((y) => DropdownMenuItem(value: y, child: Text(toPersianDigits(y.toString()))))
+                                    .toList(),
+                                onChanged: (v) => setModalState(() => gYear = v!),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  else
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -121,7 +256,7 @@ Future<Jalali?> showJalaliDatePicker(BuildContext context, {Jalali? initial, boo
                               decoration: whitePillDecoration(),
                               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orange.shade800, height: 1.4),
                               value: selectedYear,
-                              items: List.generate(8, (i) => now.year - 1 + i)
+                              items: jYears
                                   .map((y) => DropdownMenuItem(value: y, child: Text(toPersianDigits(y.toString()))))
                                   .toList(),
                               onChanged: (v) => setModalState(() => selectedYear = v!),
@@ -157,7 +292,13 @@ Future<Jalali?> showJalaliDatePicker(BuildContext context, {Jalali? initial, boo
                             ),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(18),
-                              onTap: () => Navigator.pop(dialogContext, Jalali(selectedYear, selectedMonth, selectedDay)),
+                              onTap: () => Navigator.pop(
+                                dialogContext,
+                                // در حالت میلادی، تاریخ به شمسی تبدیل می‌شود
+                                useGregorian
+                                    ? Gregorian(gYear, gMonth, gDay).toJalali()
+                                    : Jalali(selectedYear, selectedMonth, selectedDay),
+                              ),
                               child: const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 16),
                                 child: Text('تأیید ✓',
